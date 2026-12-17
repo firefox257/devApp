@@ -124,6 +124,66 @@ extern "C" {
 }
 
 // ==========================================
+// ag_string : heap-backed C-string (use instead of std::string for interop)
+// Layout on wasm32: { char* data (4); uint32_t len (4); }
+// ==========================================
+inline char* ag_cstr_dup(const char* s) {
+	if (!s) s = "";
+	uint32_t len = (uint32_t)strlen(s);
+	char* p = (char*)malloc(len + 1);
+	if (p) memcpy(p, s, len + 1);
+	return p;
+}
+inline char* ag_cstr_dup_n(const char* s, uint32_t len) {
+	char* p = (char*)malloc(len + 1);
+	if (p) { if (s && len) memcpy(p, s, len); p[len] = '\0'; }
+	return p;
+}
+
+class ag_string {
+	char* _data;
+	uint32_t _len;
+	void _assign(const char* s, uint32_t len) {
+		_len = len;
+		_data = (char*)malloc(len + 1);
+		if (_data) { if (s && len) memcpy(_data, s, len); _data[len] = '\0'; }
+		else _len = 0;
+	}
+public:
+	ag_string() : _data(nullptr), _len(0) {}
+	ag_string(const char* s) { _assign(s, s ? (uint32_t)strlen(s) : 0); }
+	ag_string(const char* s, uint32_t len) { _assign(s, len); }
+	ag_string(const std::string& s) { _assign(s.c_str(), (uint32_t)s.size()); }
+	ag_string(std::string_view s) { _assign(s.data(), (uint32_t)s.size()); }
+	ag_string(const ag_string& o) { _assign(o._data, o._len); }
+	ag_string(ag_string&& o) noexcept : _data(o._data), _len(o._len) { o._data = nullptr; o._len = 0; }
+	~ag_string() { if (_data) free(_data); }
+	ag_string& operator=(const ag_string& o) { if (this != &o) { if (_data) free(_data); _assign(o._data, o._len); } return *this; }
+	ag_string& operator=(ag_string&& o) noexcept { if (this != &o) { if (_data) free(_data); _data = o._data; _len = o._len; o._data = nullptr; o._len = 0; } return *this; }
+	ag_string& operator=(const char* s) { if (_data) free(_data); _assign(s, s ? (uint32_t)strlen(s) : 0); return *this; }
+	const char* c_str() const { return _data ? _data : ""; }
+	const char* data() const { return _data; }
+	char* data() { return _data; }
+	uint32_t size() const { return _len; }
+	uint32_t length() const { return _len; }
+	bool empty() const { return _len == 0; }
+	char operator[](uint32_t i) const { return _data[i]; }
+	bool operator==(const ag_string& o) const { return strcmp(c_str(), o.c_str()) == 0; }
+	bool operator==(const char* s) const { return strcmp(c_str(), s ? s : "") == 0; }
+	bool operator!=(const ag_string& o) const { return !(*this == o); }
+	ag_string& operator+=(const char* s) {
+		if (!s) return *this;
+		uint32_t add = (uint32_t)strlen(s);
+		char* np = (char*)malloc(_len + add + 1);
+		if (np) { if (_len) memcpy(np, _data, _len); memcpy(np + _len, s, add + 1); if (_data) free(_data); _data = np; _len += add; }
+		return *this;
+	}
+	ag_string& operator+=(const ag_string& o) { return *this += o.c_str(); }
+	// Owned heap C-string copy for putting into a packed-struct pointer field.
+	uint32_t to_wire() const { return (uint32_t)(uintptr_t)ag_cstr_dup(c_str()); }
+};
+
+// ==========================================
 // STREAM-LIKE LOGGING SYSTEM
 // ==========================================
 enum class ag_log_level { info, warn, err };
@@ -162,6 +222,7 @@ struct ag_log_stream {
 		return *this;
 	}
 	ag_log_stream& operator<<(const std::string& str) { return *this << str.c_str(); }
+	ag_log_stream& operator<<(const ag_string& str) { return *this << str.c_str(); }
 	ag_log_stream& operator<<(std::string_view str) {
 		ensure_capacity(str.size());
 		for (size_t i = 0; i < str.size(); i++) buffer[size + i] = str[i];
@@ -281,6 +342,41 @@ inline void ag_reject_future(ag_future* f, uint32_t error_code) {
 	f->error_code = error_code; __atomic_store_n(&f->status, 2, __ATOMIC_RELEASE);
 }
 
+// ==========================================
+// UNIFIED RESULT ABI
+//  - pointer results: result_ptr IS the object pointer (ownership transfers, no free)
+//  - value results:   result_ptr points to a heap cell holding the value (read+move+destroy+free)
+// ==========================================
+template<typename T>
+inline uint32_t ag_make_result(T&& value) {
+	using D = std::decay_t<T>;
+	if constexpr (std::is_pointer_v<D>) {
+		return (uint32_t)(uintptr_t)value;
+	} else {
+		D* p = (D*)malloc(sizeof(D));
+		if (!p) return 0;
+		new (p) D(std::forward<T>(value));
+		return (uint32_t)(uintptr_t)p;
+	}
+}
+
+template<typename T>
+inline std::decay_t<T> ag_take_result(uint32_t result_ptr) {
+	using D = std::decay_t<T>;
+	if constexpr (std::is_void_v<D>) {
+		return;
+	} else if constexpr (std::is_pointer_v<D>) {
+		return (D)(uintptr_t)result_ptr; // ownership transfers to caller
+	} else {
+		if (!result_ptr) return D{};
+		D* p = (D*)(uintptr_t)result_ptr;
+		D val = std::move(*p);
+		p->~D();
+		free(p);
+		return val;
+	}
+}
+
 extern "C" uint32_t get_undedicated_count(); extern "C" uint32_t get_dedicated_count();
 
 inline uint32_t& ag_undedicated_round_robin() {
@@ -323,25 +419,20 @@ template <typename F> struct ag_callable_traits : ag_callable_traits_impl<std::d
 template <typename F, typename ArgsTuple>
 uint32_t ag_callable_trampoline(uint32_t this_ptr, uint32_t args_ptr) {
 	using DecayF = std::decay_t<F>;
-	using ReturnType = typename ag_callable_traits<DecayF>::return_type;
+	using ReturnType = std::decay_t<typename ag_callable_traits<DecayF>::return_type>;
 	DecayF* func_ptr = reinterpret_cast<DecayF*>((uintptr_t)this_ptr);
 	ArgsTuple* packed_args = reinterpret_cast<ArgsTuple*>((uintptr_t)args_ptr);
 	if constexpr (std::is_void_v<ReturnType>) {
 		std::apply(*func_ptr, *packed_args);
-		free((void*)(uintptr_t)args_ptr);
-		free((void*)(uintptr_t)this_ptr);
+		packed_args->~ArgsTuple(); free(packed_args);
+		func_ptr->~DecayF(); free(func_ptr);
 		return 0;
 	} else {
-		ReturnType* ret_ptr = (ReturnType*)malloc(sizeof(ReturnType));
-		if (!ret_ptr) {
-			free((void*)(uintptr_t)args_ptr);
-			free((void*)(uintptr_t)this_ptr);
-			return 0;
-		}
-		new (ret_ptr) ReturnType(std::apply(*func_ptr, *packed_args));
-		free((void*)(uintptr_t)args_ptr);
-		free((void*)(uintptr_t)this_ptr);
-		return (uint32_t)(uintptr_t)ret_ptr;
+		ReturnType r = std::apply(*func_ptr, *packed_args);
+		uint32_t ret = ag_make_result(std::move(r));
+		packed_args->~ArgsTuple(); free(packed_args);
+		func_ptr->~DecayF(); free(func_ptr);
+		return ret;
 	}
 }
 
@@ -371,16 +462,12 @@ ag_future* ag_async_impl_target_raw(uint32_t target_worker_id, F&& func, CallArg
 
 template <typename F, typename... Args>
 auto ag_async_impl(F&& func, Args&&... args) {
-	using ReturnType = typename ag_callable_traits<std::decay_t<F>>::return_type;
-	ag_future* f = ag_async_impl_raw(std::forward<F>(func), std::forward<Args>(args)...);
-	return f;
+	return ag_async_impl_raw(std::forward<F>(func), std::forward<Args>(args)...);
 }
 
 template <typename F, typename... Args>
 auto ag_async_impl_target(uint32_t target_worker_id, F&& func, Args&&... args) {
-	using ReturnType = typename ag_callable_traits<std::decay_t<F>>::return_type;
-	ag_future* f = ag_async_impl_target_raw(target_worker_id, std::forward<F>(func), std::forward<Args>(args)...);
-	return f;
+	return ag_async_impl_target_raw(target_worker_id, std::forward<F>(func), std::forward<Args>(args)...);
 }
 
 #define ag_async(func, ...) ag_async_impl(func, ##__VA_ARGS__)
@@ -403,7 +490,7 @@ inline void ag_release_sync_req(ag_sync_req* req) {
 template <typename F, typename... Args>
 auto ag_sync_impl(uint32_t target_worker_id, F&& func, Args&&... args) {
 	using DecayF = std::decay_t<F>;
-	using ReturnType = typename ag_callable_traits<DecayF>::return_type;
+	using ReturnType = std::decay_t<typename ag_callable_traits<DecayF>::return_type>;
 	using ArgsTuple = std::tuple<std::decay_t<Args>...>;
 	DecayF* func_ptr = (DecayF*)malloc(sizeof(DecayF));
 	new (func_ptr) DecayF(std::forward<F>(func));
@@ -439,15 +526,9 @@ auto ag_sync_impl(uint32_t target_worker_id, F&& func, Args&&... args) {
 	uint32_t error = req->error_code; uint32_t result_val = req->result;
 	ag_release_sync_req(req);
 	if (error != 0) {
-		free((void*)(uintptr_t)func_ptr); free((void*)(uintptr_t)args_ptr);
 		if constexpr (std::is_void_v<ReturnType>) return; else return ReturnType{};
 	}
-	if constexpr (std::is_void_v<ReturnType>) {
-		return;
-	} else {
-		ReturnType* ptr = reinterpret_cast<ReturnType*>((uintptr_t)result_val);
-		ReturnType val = std::move(*ptr); ptr->~ReturnType(); free(ptr); return val;
-	}
+	return ag_take_result<ReturnType>(result_val);
 }
 
 #define ag_sync(target_id, func, ...) ag_sync_impl(target_id, func, ##__VA_ARGS__)
@@ -564,12 +645,7 @@ struct ag_task_promise {
 	}
 	template <typename T>
 	void return_value(T value) {
-		if (future) {
-			using ValueType = std::decay_t<T>;
-			ValueType* ptr = (ValueType*)malloc(sizeof(ValueType));
-			new (ptr) ValueType(std::move(value));
-			ag_resolve_future(future, (uint32_t)(uintptr_t)ptr);
-		}
+		if (future) { ag_resolve_future(future, ag_make_result(std::move(value))); }
 	}
 	void unhandled_exception() {
 		if (future) { ag_reject_future(future, AG_ERR_UNKNOWN); }
@@ -608,24 +684,13 @@ struct ag_awaitable_nonblocking {
 	}
 
 	T await_resume() {
-		if (f->status == 2) {
-			uint32_t err = f->error_code;
-			free(f);
-			if constexpr (std::is_void_v<T>) return;
-			else return T{};
+		uint32_t status = __atomic_load_n(&f->status, __ATOMIC_ACQUIRE);
+		uint32_t rp = f->result_ptr;
+		free(f);
+		if (status == 2) {
+			if constexpr (std::is_void_v<T>) return; else return T{};
 		}
-
-		if constexpr (std::is_void_v<T>) {
-			free(f);
-			return;
-		} else {
-			T* ptr = reinterpret_cast<T*>((uintptr_t)f->result_ptr);
-			T val = std::move(*ptr);
-			ptr->~T();
-			free((void*)(uintptr_t)f->result_ptr);
-			free(f);
-			return val;
-		}
+		return ag_take_result<T>(rp);
 	}
 };
 
@@ -664,48 +729,28 @@ struct ag_await_all_result {
 
 	~ag_await_all_result() {
 		for (auto& f : futures) {
-			if (f) {
-				// Note: If the user didn't extract the result, result_ptr will leak
-				// because we don't know its type. We only free the future struct.
-				free(f);
-				f = nullptr;
-			}
+			if (f) { free(f); f = nullptr; }
 		}
 	}
 
 	ag_await_all_result(const ag_await_all_result&) = delete;
 	ag_await_all_result& operator=(const ag_await_all_result&) = delete;
-
-	ag_await_all_result(ag_await_all_result&& other) noexcept : futures(std::move(other.futures)) {
-		other.futures.clear();
-	}
+	ag_await_all_result(ag_await_all_result&& other) noexcept : futures(std::move(other.futures)) { other.futures.clear(); }
 
 	template <typename T>
 	T get(uint32_t index) {
-		if (index >= futures.size()) return T{};
-		ag_future* f = futures[index];
-		if (!f) return T{};
-
-		if (f->status == 2) {
-			free(f);
-			futures[index] = nullptr;
-			if constexpr (std::is_void_v<T>) return;
-			else return T{};
+		ag_future* f = (index < futures.size()) ? futures[index] : nullptr;
+		if (!f) {
+			if constexpr (std::is_void_v<T>) return; else return T{};
 		}
-
-		if constexpr (std::is_void_v<T>) {
-			free(f);
-			futures[index] = nullptr;
-			return;
-		} else {
-			T* ptr = reinterpret_cast<T*>((uintptr_t)f->result_ptr);
-			T val = std::move(*ptr);
-			ptr->~T();
-			free((void*)(uintptr_t)f->result_ptr);
-			free(f);
-			futures[index] = nullptr;
-			return val;
+		uint32_t status = f->status;
+		uint32_t rp = f->result_ptr;
+		free(f);
+		futures[index] = nullptr;
+		if (status == 2) {
+			if constexpr (std::is_void_v<T>) return; else return T{};
 		}
+		return ag_take_result<T>(rp);
 	}
 };
 
@@ -735,102 +780,33 @@ inline ag_await_all_awaitable _ag_await_all_impl(std::vector<ag_future*> futures
 #define ag_await_all(futures_vec) co_await _ag_await_all_impl(futures_vec)
 
 // ==========================================
-// EXTENSIBILITY AND EXTERNAL CALLS
+// EXTENSIBILITY: HEAP-POINTER ABI (NO JSON, NO AUTO-PACKING)
+// The caller defines their own __attribute__((packed)) struct/class/array,
+// heap-allocates it (new/malloc), and passes ONLY the pointer. The library
+// forwards the pointer untouched and NEVER frees it. Once delivered, the
+// extension owns cleanup. If the call fails to dispatch, the caller keeps
+// ownership of the args block.
 // ==========================================
 enum class ag_ext : uint32_t { main = 0, worker = 1 };
 
-inline uint32_t ag_json_u64_to_str(uint64_t v, char* buf) {
-	int i = 0;
-	if (v == 0) { buf[i++] = '0'; buf[i] = 0; return i; }
-	char digits[20]; int d = 0;
-	while (v > 0) { digits[d++] = '0' + (v % 10); v /= 10; }
-	for (int j = d - 1; j >= 0; j--) buf[i++] = digits[j];
-	buf[i] = 0;
-	return i;
-}
-
-inline void ag_json_append_escaped(char*& buf, uint32_t& pos, uint32_t cap, const char* s) {
-	while (*s) {
-		char c = *s++;
-		if (pos + 2 >= cap) break;
-		if (c == '"' || c == '\\') { buf[pos++] = '\\'; buf[pos++] = c; }
-		else if (c == '\n') { buf[pos++] = '\\'; buf[pos++] = 'n'; }
-		else if (c == '\r') { buf[pos++] = '\\'; buf[pos++] = 'r'; }
-		else if (c == '\t') { buf[pos++] = '\\'; buf[pos++] = 't'; }
-		else { buf[pos++] = c; }
-	}
-}
-
-template<typename T>
-inline void ag_json_serialize_value(char*& buf, uint32_t& pos, uint32_t cap, const T& val) {
-	using DT = std::decay_t<T>;
-	if constexpr (std::is_same_v<DT, bool>) {
-		const char* s = val ? "true" : "false";
-		while (*s && pos < cap) buf[pos++] = *s++;
-	} else if constexpr (std::is_integral_v<DT>) {
-		char tmp[32]; ag_json_u64_to_str((uint64_t)(int64_t)val, tmp);
-		for (int i = 0; tmp[i] && pos < cap; i++) buf[pos++] = tmp[i];
-	} else if constexpr (std::is_floating_point_v<DT>) {
-		char tmp[64]; int n = snprintf(tmp, sizeof(tmp), "%.17g", (double)val);
-		if (n > 0) for (int i = 0; i < n && pos < cap; i++) buf[pos++] = tmp[i];
-	} else if constexpr (std::is_same_v<DT, const char*> || std::is_same_v<DT, char*>) {
-		if (pos < cap) buf[pos++] = '"';
-		ag_json_append_escaped(buf, pos, cap, val);
-		if (pos < cap) buf[pos++] = '"';
-	} else if constexpr (std::is_pointer_v<DT>) {
-		char tmp[32]; ag_json_u64_to_str((uint64_t)(uintptr_t)val, tmp);
-		for (int i = 0; tmp[i] && pos < cap; i++) buf[pos++] = tmp[i];
-	} else {
-		char tmp[32]; ag_json_u64_to_str((uint64_t)(uintptr_t)val, tmp);
-		for (int i = 0; tmp[i] && pos < cap; i++) buf[pos++] = tmp[i];
-	}
-}
-
-template<typename Tuple, size_t... Is>
-inline uint32_t ag_json_pack_tuple_impl(const Tuple& t, std::index_sequence<Is...>) {
-	uint32_t cap = 8192;
-	char* buf = (char*)malloc(cap);
-	if (!buf) return 0;
-	uint32_t pos = 0;
-	buf[pos++] = '[';
-	bool first = true;
-	auto process = [&](const auto& val) {
-		if (!first && pos < cap) buf[pos++] = ',';
-		first = false;
-		ag_json_serialize_value(buf, pos, cap, val);
-	};
-	(process(std::get<Is>(t)), ...);
-	if (pos < cap) buf[pos++] = ']';
-	if (pos < cap) buf[pos] = 0; else buf[cap - 1] = 0;
-	return (uint32_t)(uintptr_t)buf;
-}
-
-template<typename... Args>
-inline uint32_t ag_ext_pack_args(Args&&... args) {
-	using Tuple = std::tuple<std::decay_t<Args>...>;
-	Tuple t(std::forward<Args>(args)...);
-	return ag_json_pack_tuple_impl(t, std::index_sequence_for<Args...>{});
-}
-
-template<typename Ret, typename... Args>
-inline ag_future* ag_ext_call_async(ag_ext ctx, const char* name, Args&&... args) {
-	uint32_t args_ptr = ag_ext_pack_args(std::forward<Args>(args)...);
+template<typename Ret>
+inline ag_future* ag_ext_call_async(ag_ext ctx, const char* name, void* args_ptr = nullptr) {
 	ag_future* f = ag_create_future();
-	js_ext_call_async((uint32_t)ctx, name, args_ptr, (uint32_t)(uintptr_t)f);
+	js_ext_call_async((uint32_t)ctx, name, (uint32_t)(uintptr_t)args_ptr, (uint32_t)(uintptr_t)f);
 	return f;
 }
 
-template<typename Ret, typename... Args>
-inline Ret ag_ext_call_sync(ag_ext ctx, const char* name, Args&&... args) {
-	uint32_t args_ptr = ag_ext_pack_args(std::forward<Args>(args)...);
+template<typename Ret>
+inline Ret ag_ext_call_sync(ag_ext ctx, const char* name, void* args_ptr = nullptr) {
+	using R = std::decay_t<Ret>;
 	ag_sync_req* req = ag_get_sync_req();
 	if (!req) {
-		if (args_ptr) free((void*)(uintptr_t)args_ptr);
-		if constexpr (!std::is_void_v<Ret>) return Ret{}; else return;
+		// Not delivered: caller retains ownership of args_ptr.
+		if constexpr (!std::is_void_v<R>) return R{}; else return;
 	}
 	req->status = 0; req->dispatcher_ptr = 0; req->this_ptr = 0;
-	req->args_ptr = args_ptr; req->result = 0; req->error_code = 0;
-	js_ext_call_sync((uint32_t)ctx, name, args_ptr, (uint32_t)(uintptr_t)req);
+	req->args_ptr = (uint32_t)(uintptr_t)args_ptr; req->result = 0; req->error_code = 0;
+	js_ext_call_sync((uint32_t)ctx, name, (uint32_t)(uintptr_t)args_ptr, (uint32_t)(uintptr_t)req);
 	int32_t expected = 0;
 	while (__atomic_load_n(&req->status, __ATOMIC_ACQUIRE) == 0) {
 		__builtin_wasm_memory_atomic_wait32((int32_t*)&req->status, expected, -1);
@@ -839,25 +815,13 @@ inline Ret ag_ext_call_sync(ag_ext ctx, const char* name, Args&&... args) {
 	uint32_t result_val = req->result;
 	ag_release_sync_req(req);
 	if (error != 0) {
-		if (args_ptr) free((void*)(uintptr_t)args_ptr);
-		if constexpr (!std::is_void_v<Ret>) return Ret{}; else return;
+		if constexpr (!std::is_void_v<R>) return R{}; else return;
 	}
-	if constexpr (std::is_void_v<Ret>) {
-		if (result_val) free((void*)(uintptr_t)result_val);
-		return;
-	} else {
-		Ret* ptr = reinterpret_cast<Ret*>((uintptr_t)result_val);
-		Ret val = std::move(*ptr);
-		ptr->~Ret();
-		free(ptr);
-		return val;
-	}
+	return ag_take_result<R>(result_val);
 }
 
-template<typename... Args>
-inline void ag_ext_call_fire_and_forget(ag_ext ctx, const char* name, Args&&... args) {
-	uint32_t args_ptr = ag_ext_pack_args(std::forward<Args>(args)...);
-	js_ext_call_fire_and_forget((uint32_t)ctx, name, args_ptr);
+inline void ag_ext_call_fire_and_forget(ag_ext ctx, const char* name, void* args_ptr = nullptr) {
+	js_ext_call_fire_and_forget((uint32_t)ctx, name, (uint32_t)(uintptr_t)args_ptr);
 }
 
 #define ag_ext_async(ret_type, ctx, name, ...) ag_ext_call_async<ret_type>(ctx, name, ##__VA_ARGS__)

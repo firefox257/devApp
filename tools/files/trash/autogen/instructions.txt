@@ -1,0 +1,16 @@
+
+
+we need to change hoe extentions are
+being handeled.
+first lets take out the string to json message passing.
+use classes or structs arrays that sre allocated in the heap.
+that means using attribute packed on the cpp side is a requirment to pass the heap ptr only to the extention.
+to the js. 
+the js needs healpers to get dats from the shared array buffer usinf the ptr and the offset.
+lets also on the js to have an incrementor from the ptr to get data.
+so we nred js helpers to get all primitives like int8 int16 int32 int64
+uint8 uint16 uint32 uint64 float double char bool and void* pointers as well. we need to creat ag_string class to be cstring instesd if using std strings. 
+also when the mrssage is passed nred to clran up the hrrap will be the trsponsability of the extention. 
+need to add documentation that on the cpp side havr to create an ag expirted delete functiin ti delete the struct ot class si it properly grts deleted, do notnuse cppfree if it is a class.
+also we can also domyhebsame to create a class strict otlr arrsynto habe a ag exported function to do tue same and return the pointer.
+we need js helpers to fill in data ptr iffset and also have an incrementsl way to do this.

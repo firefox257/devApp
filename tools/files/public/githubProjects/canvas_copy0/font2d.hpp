@@ -4,7 +4,11 @@
 
 #include "font.hpp"
 #include "shape2d.hpp"
-#include "canvas2d.hpp"
+
+//#ifndef CANVAS2D_BASIC_HPP
+//#include "canvas2d.hpp"
+//#endif
+
 #include <unordered_map>
 
 class Font2D {

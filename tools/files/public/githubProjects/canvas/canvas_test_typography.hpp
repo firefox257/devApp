@@ -8,6 +8,12 @@
 // The DEMO uses the prefetched real font (returns 0 when none is loaded, like
 // the Test 8 font demo). The SELF-TEST is fully deterministic: it builds a
 // tiny synthetic TrueType face in memory, so it needs no prefetch at all.
+//
+// FIXED: the synthetic glyf contour is now a real RECTANGLE. The 4th point's
+// y-delta was -700 (returning to y=0), which produced a right triangle
+// (100,0)-(500,0)-(500,700) and left the whole upper-left of every glyph empty.
+// Ink box per glyph is now exactly x[origin+10, origin+50], y[baseline-70, baseline].
+// Four self-test probe coordinates were also corrected to sit inside those boxes.
 #pragma once
 // ============================================================================
 // TEST 22 - DEMO
@@ -258,7 +264,13 @@ t.i16(-31); t.i16(-63); t.i16(1);
 t.u16(0); t.u16(0); t.u16(0);
 tabs.push_back(TTTable("cmap", t.b));
 }
-// ---- glyf (68): two identical 34-byte rectangles ----
+// ---- glyf (68): two identical 34-byte RECTANGLES ----
+// 4 on-curve points, all flags = 0x01 (on-curve, 16-bit x and y deltas):
+//   (100,0) -> (500,0) -> (500,700) -> (100,700)
+// x deltas: +100, +400,    0, -400
+// y deltas:    0,    0, +700,    0   <-- the last delta MUST be 0.
+// A -700 here closes the contour back to y=0 and yields a right triangle,
+// leaving the upper-left of every glyph empty (all the "ink top" probes fail).
 {
 TTWriter t;
 for (int g = 0; g < 2; ++g) {
@@ -267,7 +279,7 @@ t.i16(100); t.i16(0); t.i16(500); t.i16(700);
 t.u16(3); t.u16(0);
 t.u8(1); t.u8(1); t.u8(1); t.u8(1);
 t.i16(100); t.i16(400); t.i16(0); t.i16(-400);
-t.i16(0); t.i16(0); t.i16(700); t.i16(-700);
+t.i16(0); t.i16(0); t.i16(700); t.i16(0);
 }
 tabs.push_back(TTTable("glyf", t.b));
 }
@@ -300,6 +312,10 @@ return tt_assemble(tabs);
 }
 // ============================================================================
 // TEST 22b - NUMERIC TYPOGRAPHY SELF-TEST (returns failure count, 0 = pass)
+//
+// Ink-box cheat sheet (pixel height 100, scale 0.1, advance 60, space 30):
+//   glyph at origin gx, baseline by  ->  ink x[gx+10, gx+50], y[by-70, by]
+// Every probe below is chosen strictly inside / outside those boxes.
 // ============================================================================
 static uint32_t g_typography_selftest_checks = 0;
 ag_export(run_typography_selftest)
@@ -373,6 +389,7 @@ eqf(b.baseline, 100.0f, 0.01f, "box baseline");
 eqi((int)b.glyphs, 2, "box glyph count");
 }
 // ---- 2. text-anchor ----
+// A ink x[210,250]+shift, B ink x[270,310]+shift, both y[30,100].
 {
 const TextAnchor as[3] = {TextAnchor::Start, TextAnchor::Middle, TextAnchor::End};
 const float shift[3] = {0.0f, -60.0f, -120.0f};
@@ -391,6 +408,7 @@ d.fill_text("AB", 200, 100, st);
 eqi(ink(d, 215, 60), 0, "end anchor moved off start position");
 }
 // ---- 3. dominant-baseline ----
+// "A" at x=50 -> ink x[60,100]; y[baseline-70, baseline].
 {
 struct BL { DominantBaseline b; float off; const char* n; };
 const BL bl[] = {
@@ -419,18 +437,23 @@ eqi(ink(d, 70, (int)(bot + 5)), 0, "baseline ink below");
 }
 }
 // ---- 4. letter-spacing ----
+// ls=10: A ink[10,50], B origin 70 -> ink[80,120].
+// ls=0 : A ink[10,50], B origin 60 -> ink[70,110].
+// x=75 discriminates the two (gap vs B); x=115 is inside spaced B only.
 {
 TextStyle st; st.letter_spacing = 10;
 eqf(c.measure_text("AB", st), 140.0f, 0.01f, "letter-spacing advance");
 Canvas2D d(200, 220); d.clear(0); d.font(&fre).fill_style(white);
 d.fill_text("AB", 0, 100, st);
-eqi(ink(d, 125, 60), 0, "letter-spacing opens a gap");
-eqi(ink(d, 135, 60), 1, "letter-spacing shifts glyph B");
+eqi(ink(d, 75, 60), 0, "letter-spacing opens a gap");
+eqi(ink(d, 115, 60), 1, "letter-spacing shifts glyph B");
 Canvas2D e(200, 220); e.clear(0); e.font(&fre).fill_style(white);
 e.fill_text("AB", 0, 100);
-eqi(ink(e, 125, 60), 1, "no spacing: glyph B at natural position");
+eqi(ink(e, 75, 60), 1, "no spacing: glyph B at natural position");
 }
 // ---- 5. word-spacing ----
+// ws=20: A ink[10,50], space adv 50, B origin 110 -> ink[120,160].
+// ws=0 : B origin 90 -> ink[100,140].
 {
 TextStyle st;
 eqf(c.measure_text("A B", st), 150.0f, 0.01f, "word natural advance");
@@ -450,33 +473,34 @@ eqf(c.measure_text("A B", st), 165.0f, 0.01f, "letter+word spacing add up");
 TextStyle st; st.dx = {0, 20};
 Canvas2D d(240, 220); d.clear(0); d.font(&fre).fill_style(white);
 d.fill_text("AB", 0, 100, st);
-eqi(ink(d, 85, 60), 0, "dx opens a gap before B");
+eqi(ink(d, 85, 60), 0, "dx opens a gap before B");   // A[10,50], B[90,130]
 eqi(ink(d, 100, 60), 1, "dx shifts B");
 eqf(c.measure_text("AB", st), 140.0f, 0.01f, "dx contributes to the advance");
 TextStyle sc; sc.dx = {20, 0, 0};
 eqf(c.measure_text("AAB", sc), 200.0f, 0.01f, "dx is cumulative");
 Canvas2D e(240, 220); e.clear(0); e.font(&fre).fill_style(white);
-e.fill_text("AAB", 0, 100, sc);
+e.fill_text("AAB", 0, 100, sc);                      // A[30,70] A[90,130] B[150,190]
 eqi(ink(e, 15, 60), 0, "cumulative dx: first glyph shifted");
 eqi(ink(e, 35, 60), 1, "cumulative dx: first glyph ink");
 eqi(ink(e, 155, 60), 1, "cumulative dx: last glyph shifted");
 TextStyle sy; sy.dy = {0, -30};
 Canvas2D f(240, 220); f.clear(0); f.font(&fre).fill_style(white);
-f.fill_text("AB", 0, 100, sy);
+f.fill_text("AB", 0, 100, sy);                       // B ink x[70,110], y[0,70]
 eqi(ink(f, 80, 85), 0, "dy lifts glyph B");
 eqi(ink(f, 80, 40), 1, "dy lifted glyph B ink");
 eqi(ink(f, 20, 85), 1, "dy leaves glyph A alone");
 }
 // ---- 7. rotate (per character, last value repeats) ----
+// rotate 90 about (gx,100): ink x[gx, gx+70], y[110,150].
 {
 TextStyle st; st.rotate = {90};
 Canvas2D d(400, 220); d.clear(0); d.font(&fre).fill_style(white);
-d.fill_text("A", 100, 100, st);
+d.fill_text("A", 100, 100, st);                      // ink x[100,170]
 eqi(ink(d, 135, 130), 1, "rotate 90 ink");
 eqi(ink(d, 135, 60), 0, "rotate 90 leaves the unrotated box");
 Canvas2D e(400, 220); e.clear(0); e.font(&fre).fill_style(white);
-e.fill_text("AB", 100, 100, st);
-eqi(ink(e, 235, 130), 1, "rotate list repeats for glyph B");
+e.fill_text("AB", 100, 100, st);                     // B ink x[160,230]
+eqi(ink(e, 225, 130), 1, "rotate list repeats for glyph B");
 eqi(ink(e, 195, 60), 0, "glyph B is not upright");
 }
 // ---- 8. textLength / lengthAdjust ----
@@ -484,14 +508,14 @@ eqi(ink(e, 195, 60), 0, "glyph B is not upright");
 TextStyle st; st.text_length = 200; st.length_adjust = LengthAdjust::Spacing;
 eqf(c.measure_text("AB", st), 200.0f, 0.01f, "textLength spacing advance");
 Canvas2D d(300, 220); d.clear(0); d.font(&fre).fill_style(white);
-d.fill_text("AB", 0, 100, st);
+d.fill_text("AB", 0, 100, st);                       // A[10,50], B[150,190]
 eqi(ink(d, 100, 60), 0, "spacing: gap widened");
 eqi(ink(d, 160, 60), 1, "spacing: glyph B moved");
 eqi(ink(d, 30, 60), 1, "spacing: glyph A unchanged");
 TextStyle sg; sg.text_length = 240; sg.length_adjust = LengthAdjust::SpacingAndGlyphs;
 eqf(c.measure_text("AB", sg), 240.0f, 0.01f, "textLength glyphs advance");
 Canvas2D e(300, 220); e.clear(0); e.font(&fre).fill_style(white);
-e.fill_text("AB", 0, 100, sg);
+e.fill_text("AB", 0, 100, sg);                       // A[20,100], B[140,220]
 eqi(ink(e, 90, 60), 1, "spacingAndGlyphs stretches glyph A");
 eqi(ink(e, 110, 60), 0, "spacingAndGlyphs gap");
 eqi(ink(e, 150, 60), 1, "spacingAndGlyphs moves+stretches B");
@@ -518,8 +542,8 @@ d.font(&fre).fill_style(white).fill_text("A", 0, 100, w9);
 const int na = ink_count(a), nb = ink_count(b), nd = ink_count(d);
 eqi(nb > na ? 1 : 0, 1, "weight 700 adds ink");
 eqi(nd > nb ? 1 : 0, 1, "weight 900 adds more ink");
-eqi(ink(a, 8, 60), 0, "regular outline edge");
-eqi(ink(d, 8, 60), 1, "weight 900 emboldens outwards");
+eqi(ink(a, 8, 60), 0, "regular outline edge");        // left edge x=10
+eqi(ink(d, 8, 60), 1, "weight 900 emboldens outwards"); // +5 stroke -> x=7.5
 // stroke_text emboldening thickens the outline too
 Canvas2D s1(200, 220), s2(200, 220);
 s1.clear(0); s2.clear(0);
@@ -576,7 +600,7 @@ TextStyle st; st.font_size = 50;
 eqf(c.measure_text("AB", st), 60.0f, 0.01f, "font_size halves the advance");
 eqf(fre.get_pixel_height(), 100.0f, 0.01f, "font_size leaves the face untouched");
 Canvas2D d(200, 220); d.clear(0); d.font(&fre).fill_style(white);
-d.fill_text("A", 0, 100, st);
+d.fill_text("A", 0, 100, st);                        // ink x[5,25], y[65,100]
 eqi(ink(d, 15, 80), 1, "font_size scales the outline");
 eqi(ink(d, 40, 40), 0, "font_size shrinks the outline");
 eqf(d.text_box("A", 0, 100, st).y0, 60.0f, 0.01f, "font_size scales the ascent");
@@ -592,7 +616,7 @@ eqf(p0.commands[0].y1, 100.0f, 0.01f, "text_path flips font y");
 Canvas2D d(200, 220); d.clear(0); d.font(&fre).fill_style(white);
 d.save(); d.translate(50, 0); d.scale(1.0f, 1.0f);
 TextStyle st; st.anchor = TextAnchor::Middle;
-d.fill_text("AB", 100, 100, st);
+d.fill_text("AB", 100, 100, st);                     // A[100,140], B[160,200]
 d.restore();
 eqi(ink(d, 105, 60), 1, "anchored text follows the CTM");
 eqi(ink(d, 55, 60), 0, "CTM shift applied once");
@@ -610,7 +634,7 @@ Shape2D right; right.mt(100,0).lt(200,0).lt(200,220).lt(100,220).close();
 ClipPath* cp = new ClipPath(); cp->add(right);
 Canvas2D d(200, 220); d.clear(0); d.font(&fre).fill_style(white);
 TextStyle st; st.anchor = TextAnchor::Middle;
-d.set_clip(cp).fill_text("AB", 100, 100, st);
+d.set_clip(cp).fill_text("AB", 100, 100, st);        // A[50,90] clipped, B[110,150]
 d.clear_clip();
 eqi(ink(d, 60, 60), 0, "anchored text clipped left");
 eqi(ink(d, 120, 60), 1, "anchored text visible right");
@@ -622,7 +646,9 @@ mk->set_type(Mask::Type::Alpha).set_units(Mask::Units::UserSpaceOnUse).set_regio
 Canvas2D e(200, 220); e.clear(0); e.font(&fre).fill_style(white);
 e.set_mask(mk).fill_text("A", 0, 100, st);
 e.clear_mask();
-const int a = (int)(e.get_buffer()[60*200+20] >> 24);
+// middle-anchored single "A": origin -30 -> ink x[-20,20]; sample INSIDE at x=10
+// (x=20 is the exact right edge -> zero coverage).
+const int a = (int)(e.get_buffer()[60*200+10] >> 24);
 eqi(a > 110 && a < 145 ? 1 : 0, 1, "masked text alpha");
 delete mk;
 }

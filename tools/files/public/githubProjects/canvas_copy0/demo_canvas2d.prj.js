@@ -7,7 +7,7 @@
 		'-std=c++20',
 		'-O2',
 		'-I', '/system/cpp/include',
-		'-I', '/githubProjects/canvas',
+		//'-I', '/githubProjects/canvas',
 		'-pthread',
 		'-fno-exceptions',
 		'-fno-rtti',
@@ -20,6 +20,7 @@
 		'-Wl,--max-memory=268435456',
 		'-Wl,--no-check-features',
 		'-Wl,--allow-undefined',
+		'-Wl,--export=__stack_pointer',
 
 		//ADD THESE WRAPPER FLAGS:
 		"-Wl,--wrap=malloc",

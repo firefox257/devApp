@@ -1,198 +1,142 @@
 ================================================================================
-AUTOGEN PHASE 2: fetch_ext DEVELOPER DOCUMENTATION
+AUTOGEN PHASE 3: fetch_ext DEVELOPER DOCUMENTATION (HEAP-POINTER ABI)
 ================================================================================
 
 OVERVIEW
 --------
-The fetch_ext library provides a seamless, asynchronous bridge between C++ 
-WebAssembly workers and the browser's native fetch API. It allows C++ code to 
-perform network requests without blocking the worker's event loop, returning 
-the raw binary/text payload and HTTP status code directly into the shared 
-WebAssembly memory.
+fetch_ext bridges C++ WebAssembly workers to the browser's native fetch API
+using the Phase 3 heap-pointer extension ABI. NO JSON, NO string marshalling,
+NO auto-packing: the caller defines packed structs, heap-allocates them, and
+passes ONLY pointers through shared WebAssembly memory.
 
 PREREQUISITES
 -------------
-- Autogen Phase 2 runtime initialized.
-- Server configured with mandatory SharedArrayBuffer headers:
+- Autogen Phase 3 runtime initialized (autogen.hpp / autogen.js / autogen_worker.js).
+- Mandatory SharedArrayBuffer headers:
     Cross-Origin-Opener-Policy: same-origin
     Cross-Origin-Embedder-Policy: require-corp
-- C++20 compiler with coroutine support (required for ag_await).
+- C++20 with coroutine support:
+    -O2 -std=c++20 -pthread -fno-exceptions -fno-rtti -matomics -mbulk-memory -mshared-memory
 
 ================================================================================
 1. INTEGRATION
 ================================================================================
 
-C++ Side
---------
-Include the header in your C++ translation unit:
-
+C++:
     #include <fetch_ext.hpp>
 
-JavaScript Side
----------------
-Import and register the extension with your AutogenRuntime instance after 
-initialization:
-
-    import { registerFetchExtension } from '/system/fetch/fetch_ext.js';
-
-    // After runtime.initialize('module.wasm')
+JavaScript (register AFTER initialize, BEFORE any C++ fetch call):
+    import { registerFetchExtension } from './fetch_ext.js';
+    await runtime.initialize('module.wasm');
     registerFetchExtension(runtime);
 
 ================================================================================
-2. API REFERENCE
+2. WIRE LAYOUTS (packed, wasm32 pointers = 4 bytes)
 ================================================================================
 
-C++ API (fetch_ext.hpp)
------------------------
+FetchArgs (C++ -> JS, 4 bytes)          JS cursor
+    uint32_t url;        // owned C-str  r.cstring() -> { ptr, text }
 
-FetchResult Struct
-The structure written to shared memory by the JS extension.
+FetchResult (JS -> C++, 12 bytes)       JS cursor
+    uint32_t data_ptr;   // payload ptr  w.ptr(dataPtr)
+    uint32_t size;       // byte count   w.uint32(size)
+    uint32_t status_code;// HTTP status  w.uint32(status)
 
-    struct FetchResult {
-        uint64_t data_ptr;    // Pointer to the raw payload data in shared memory
-        uint32_t size;        // Size of the payload in bytes
-        uint32_t status_code; // HTTP status code (e.g., 200, 404)
-    };
-
-fetch(const char* url)
-Initiates an asynchronous fetch request from the worker.
-- Parameters: url - Null-terminated C-string of the target URL.
-- Returns: ag_future* - A future that resolves to a uint32_t pointer to a 
-  FetchResult struct in shared memory.
-- Context: Must be called from within a worker. 
+BREAKING CHANGES vs Phase 2:
+- data_ptr is uint32_t (was uint64_t); FetchResult is 12 bytes (was 16).
+- Args are a packed FetchArgs struct pointer (was a bare C-string pointer).
+- The result is a POINTER result: ag_await(FetchResult*, fut). There is no
+  uint32 wrapper cell; ownership of the struct transfers to C++.
 
 ================================================================================
-3. STEP-BY-STEP USAGE EXAMPLE
+3. API REFERENCE
 ================================================================================
 
-C++ Implementation
-------------------
-CRITICAL: Coroutine Infection Rule
-Because this function uses ag_await, it MUST return ag_future* and use 
-ag_return instead of a standard return.
+ag_future* fetch(const char* url)
+ag_future* fetch(const ag_string& url)
+    Copies url into an OWNED heap C-string, packs FetchArgs, dispatches
+    ag_ext_async(FetchResult*, ag_ext::worker, "fetch", args).
+    Must be called from an Autogen worker (including worker 0).
 
-    #include <autogen.hpp>
-    #include <cstring>
-    #include "fetch_ext.hpp"
+void fetch_free_result(FetchResult* res)
+    Frees res->data_ptr (if non-zero) and res. Both are raw shared-heap POD
+    blocks; standard C++ free() routes to the shared AtomicMalloc allocator.
+
+================================================================================
+4. USAGE EXAMPLE (Coroutine Infection Rule applies)
+================================================================================
 
     ag_export(fetch_my_data)
     ag_future* fetch_my_data(const char* url) {
-        msginfo << "Fetching: " << url;
-        
-        // 1. Dispatch async fetch to JS worker context
-        ag_future* fut = fetch(url);
-        
-        // 2. Await the pointer to the FetchResult struct (yields to JS event loop)
-        uint32_t structPtr = ag_await(uint32_t, fut);
-        
-        if (structPtr == 0) {
-            msgwarn << "Fetch failed or returned null pointer.";
-            ag_return 0;
+        FetchResult* res = ag_await(FetchResult*, fetch(url));
+        if (!res) { msgwarn << "fetch failed"; ag_return 0; }
+
+        uint32_t status = res->status_code;   // save BEFORE freeing
+
+        if (status == 200 && res->data_ptr && res->size > 0) {
+            char* text = (char*)malloc(res->size + 1);
+            memcpy(text, (const void*)(uintptr_t)res->data_ptr, res->size);
+            text[res->size] = '\0';
+            msginfo << text;
+            free(text);
         }
-        
-        // 3. Cast raw pointer to struct
-        FetchResult* res = (FetchResult*)(uintptr_t)structPtr;
-        
-        if (res->status_code == 200 && res->data_ptr != 0 && res->size > 0) {
-            // 4. Allocate temporary buffer for null-terminated string (STANDARD C++ malloc)
-            char* null_terminated_data = (char*)malloc(res->size + 1);
-            if (null_terminated_data) {
-                memcpy(null_terminated_data, (const void*)(uintptr_t)res->data_ptr, res->size);
-                null_terminated_data[res->size] = '\0';
-                
-                msginfo << "Success! Payload:\n" << null_terminated_data;
-                
-                // 5. Free temporary buffer (STANDARD C++ free)
-                free(null_terminated_data);
-            }
-        } else {
-            msgwarn << "Fetch completed with status: " << res->status_code;
-        }
-        
-        // 6. CLEANUP: Free the shared memory allocated by JS
-        if (res->data_ptr != 0) {
-            free((void*)(uintptr_t)res->data_ptr);
-        }
-        free((void*)(uintptr_t)structPtr);
-        
-        ag_return res->status_code;
+
+        fetch_free_result(res);               // payload + struct
+        ag_return status;
     }
 
-JavaScript Implementation
--------------------------
-When calling the C++ function from JS, you must manually allocate the URL 
-string in shared memory, pass the pointer, and wrap the resulting future.
-
-    async function runFetch(url) {
-        // 1. Encode URL and add null-terminator
-        const encoder = new TextEncoder();
-        const urlBytes = encoder.encode(url + '\0');
-        
-        // 2. Allocate memory in shared WASM heap
-        const urlPtr = runtime.mainWasmInstance.exports.cppmalloc(urlBytes.length);
-        new Uint8Array(runtime.sharedMemory.buffer).set(urlBytes, urlPtr);
-        
-        try {
-            // 3. Call C++ export (returns a future pointer)
-            const futurePtr = await runtime.callExport(0, 'fetch_my_data', urlPtr);
-            
-            // 4. Wrap and await the future result
-            const fut = runtime.wrapFuture(futurePtr);
-            const statusCode = await fut.awaitResult('uint32');
-            
-            console.log("Fetch completed with status:", statusCode);
-        } catch (err) {
-            console.error("Fetch failed:", err);
-        } finally {
-            // 5. Free the URL string memory
-            runtime.mainWasmInstance.exports.cppfree(urlPtr);
-        }
+JS caller:
+    const urlPtr = runtime.allocCString(url);
+    try {
+        const futPtr = await runtime.callExport(0, 'fetch_my_data', urlPtr);
+        const status = await runtime.wrapFuture(futPtr).awaitResult('uint32');
+    } finally {
+        runtime.free(urlPtr);
     }
 
 ================================================================================
-4. MEMORY MANAGEMENT RULES (STRICT)
+5. OWNERSHIP & CLEANUP (STRICT)
 ================================================================================
 
-Autogen enforces strict boundaries between JS and C++ memory management. 
-Violating these will cause heap corruption or crashes.
-
-1. JS Allocation: The fetch_ext.js library allocates both the data_ptr 
-   (payload) and structPtr (metadata) using wasmInstance.exports.cppmalloc.
-2. C++ Reading: C++ reads these pointers by casting them to uintptr_t. 
-3. C++ Deallocation: C++ MUST free both res->data_ptr and structPtr when done. 
-4. Forbidden C++ Functions: Do NOT use cppfree in C++ code. The Autogen 
-   documentation explicitly reserves cppmalloc, cppfree, and cpprealloc 
-   EXCLUSIVELY for JavaScript usage. In C++, always use standard malloc, free, 
-   new, and delete. The Autogen toolchain intercepts standard C++ allocation 
-   calls and routes them to the shared AtomicMalloc allocator automatically.
-
-================================================================================
-5. ERROR HANDLING
-================================================================================
-
-- Network Failure: If the JS fetch throws (e.g., CORS error, offline), the 
-  exception is caught by fetch_ext.js and re-thrown. The Autogen core will 
-  automatically reject the C++ ag_future with the system error code 0xDEADBEEF.
-- Null Pointer Check: Always check if (structPtr == 0) after ag_await before 
-  dereferencing, as a failed allocation or rejected future may return null.
-- Empty Payloads: A 204 No Content response will result in size == 0 and 
-  data_ptr == 0. Handle this gracefully to avoid allocating 0-byte buffers.
+1. ARGS (FetchArgs + owned URL copy):
+   - DELIVERED  -> the EXTENSION frees them (agFree(url.ptr); agFree(argsPtr)),
+     immediately after reading, BEFORE awaiting the network. The library
+     NEVER frees args.
+   - NOT DELIVERED (no handler registered) -> future rejects with 0xDEADBEEF,
+     ag_await returns nullptr, and the CALLER retains the args block.
+     Register the extension before calling to avoid this leak path.
+2. RESULT (FetchResult + payload):
+   - Pointer result: ownership transfers to C++. ag_await frees ONLY the
+     ag_future. C++ MUST call fetch_free_result(res).
+3. The caller's original url buffer is BORROWED by fetch() (it copies it);
+   JS keeps ownership of its urlPtr and frees it after the call completes.
+4. cppmalloc / cppfree / cpprealloc are reserved for JavaScript. In C++ use
+   malloc / free / new / delete normally. FetchResult is POD, so free() is
+   correct; NEVER cppfree a C++ class object (export a delete fn instead).
 
 ================================================================================
-6. BEST PRACTICES & GOTCHAS
+6. ERROR HANDLING
 ================================================================================
 
-1. URL Null-Termination: The C++ fetch function expects a const char*. When 
-   passing from JS, always append \0 to the encoded string and allocate 
-   length + 1 bytes.
-2. Heap Growth Invalidation: The fetch_ext.js library automatically re-creates 
-   Uint8Array and DataView instances *after* calling cppmalloc. This is a 
-   critical safety measure, as heap growth can detach the underlying 
-   SharedArrayBuffer, invalidating old typed array views.
-3. Binary vs Text: This library fetches arrayBuffer() by default, making it 
-   suitable for both JSON/text and raw binary files (images, WASM modules, 
-   etc.). If you need text, handle the null-termination in C++ as shown in 
-   the example.
-4. No Main Thread Blocking: Because this uses ag_ext_async and ag_await, the 
-   C++ worker yields to the JS event loop. The worker remains responsive to 
-   MessagePort traffic while the network request is in flight.
+- Network failure (CORS, offline): the handler throws AFTER args cleanup;
+  the runtime rejects the future (0xDEADBEEF); ag_await yields nullptr.
+  Always null-check the result pointer.
+- Empty payloads (204 etc.): size == 0 AND data_ptr == 0. Do not dereference
+  or free a zero data_ptr (fetch_free_result handles it).
+- Use-after-free: read status_code / size BEFORE fetch_free_result().
+
+================================================================================
+7. GOTCHAS
+================================================================================
+
+1. Heap growth detaches views: fetch_ext.js re-creates typed-array views
+   AFTER agMalloc, and agWriter refreshes its DataView internally.
+2. The worker handler is eval'd from toString(): it may only reference
+   worker-scope globals (agReader, agWriter, agMalloc, agFree, sharedMemory,
+   wasmInstance, workerId). No closure captures, no module imports.
+3. Binary by default (arrayBuffer). For text, null-terminate a copy in C++.
+4. Non-blocking: ag_ext_async + ag_await yield to the worker event loop;
+   MessagePort traffic keeps flowing while the request is in flight.
+================================================================================
+END OF DOCUMENTATION
+================================================================================

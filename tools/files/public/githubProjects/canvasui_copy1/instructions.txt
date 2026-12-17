@@ -1,0 +1,19 @@
+we need to capture autogen msglog msgwarn msgerr to add to the console capture. also need to add more devuging so we know what is going on. make sure to #define debug sonwe don't have extra code in tue final output when we are not debugging.
+[03:28:49.372] INFO system Console capture ready.
+[03:28:49.385] INFO boot Boot starting.
+[03:28:49.391] INFO host status: loading wasm...
+[03:28:49.417] LOG console AutogenRuntime: RUNNING.
+[03:28:49.422] LOG console [Worker 1] CanvasUI init 402x413 dpr=3
+[03:28:49.422] LOG console [Worker 1] CanvasUI init 402x413 dpr=3
+[03:28:49.425] ERROR window.onerror __wrap_free@canvasui.wasm:wasm-function[24]
+wasm_free@canvasui.wasm:wasm-function[31]
+_handleWorkerMessage@http://127.0.0.1/system/autogen/autogen.js:412:82
+[03:28:49.426] ERROR window.onerror __wrap_free@canvasui.wasm:wasm-function[24]
+wasm_free@canvasui.wasm:wasm-function[31]
+_handleWorkerMessage@http://127.0.0.1/system/autogen/autogen.js:412:82
+[03:28:49.427] LOG console [Worker 1] CanvasUI demo: 4 windows, narrow=true
+[03:28:49.427] INFO host status: running
+[03:28:49.428] INFO boot CanvasUI host started.
+[03:28:49.430] LOG console [Worker 1] CanvasUI: TTF loaded (38748 bytes)
+[03:28:49.431] INFO font Font loaded: MonospaceTypewriter.ttf
+

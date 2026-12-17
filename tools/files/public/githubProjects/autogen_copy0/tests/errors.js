@@ -1,48 +1,62 @@
+// ./tests/errors.js
 async function runErrorTests(runtime, log) {
-	// 1. Error_Invalid_Function_Name
+	// 1. JS_Invalid_Export_Name
 	try {
-		await runtime.callExport(0, 'non_existent_function_xyz');
-		log({ workerId: 0, testName: 'Error_Invalid_Function_Name', passed: false, message: 'Should have thrown an error for invalid function name' });
+		await runtime.callExport(0, 'this_export_does_not_exist');
+		log({ workerId: 0, testName: 'JS_Invalid_Export_Name', passed: false, message: 'Should have rejected an invalid export name' });
 	} catch (e) {
-		if (e.message.includes('Invalid function name')) {
-			log({ workerId: 0, testName: 'Error_Invalid_Function_Name', passed: true, message: 'Correctly rejected invalid function name' });
-		} else {
-			log({ workerId: 0, testName: 'Error_Invalid_Function_Name', passed: false, message: `Wrong error message: ${e.message}` });
-		}
+		const ok = e.message.includes('Invalid function name');
+		log({ workerId: 0, testName: 'JS_Invalid_Export_Name', passed: ok, message: ok ? 'Correctly rejected an invalid export name' : `Wrong error: ${e.message}` });
 	}
 
-	// 2. Error_Future_Rejection_Invalid_Worker
+	// 2. JS_Worker_Not_Ready
 	try {
-		const invalidWorkerId = 9999;
-		const futPtr = await runtime.callExport(0, 'test_create_dedicated_future', invalidWorkerId, 10, 20);
-		if (futPtr && (futPtr >>> 0) !== 0xDEADBEEF) {
-			const fut = runtime.wrapFuture(futPtr);
-			try {
-				await fut.awaitResult('int32');
-				log({ workerId: 0, testName: 'Error_Future_Rejection_Invalid_Worker', passed: false, message: 'Future should have rejected when targeting invalid worker' });
-			} catch (e) {
-				if (e.message.includes('rejected') || e.message.includes('DEADBEEF')) {
-					log({ workerId: 0, testName: 'Error_Future_Rejection_Invalid_Worker', passed: true, message: 'Future correctly rejected with system error when targeting invalid worker' });
-				} else {
-					log({ workerId: 0, testName: 'Error_Future_Rejection_Invalid_Worker', passed: false, message: `Future rejected with unexpected error: ${e.message}` });
-				}
-			}
-		} else {
-			log({ workerId: 0, testName: 'Error_Future_Rejection_Invalid_Worker', passed: false, message: 'Failed to create future for invalid worker test' });
-		}
+		await runtime.callExport(99, 'test_alloc_4_bytes');
+		log({ workerId: 0, testName: 'JS_Worker_Not_Ready', passed: false, message: 'Should have rejected an unknown worker id' });
 	} catch (e) {
-		log({ workerId: 0, testName: 'Error_Future_Rejection_Invalid_Worker', passed: false, message: `Exception: ${e.message}` });
+		const ok = e.message.includes('not ready');
+		log({ workerId: 0, testName: 'JS_Worker_Not_Ready', passed: ok, message: ok ? 'Correctly rejected a call to a non-existent worker' : `Wrong error: ${e.message}` });
 	}
 
-	// 3. Error_Invalid_Target_Worker (NEW)
+	// 3. CPP_Ext_Unknown_Sync (unregistered extension -> default value on error)
 	try {
-		await runtime.callExport(999, 'test_multi_param', 1, 2, 3);
-		log({ workerId: 0, testName: 'Error_Invalid_Target_Worker', passed: false, message: 'Should have thrown an error for invalid target worker' });
-	} catch (e) {
-		if (e.message.includes('not ready') || e.message.includes('Invalid')) {
-			log({ workerId: 0, testName: 'Error_Invalid_Target_Worker', passed: true, message: 'Correctly rejected call to non-existent worker' });
+		const res = await runtime.callExport(0, 'test_ext_unknown_sync');
+		if (res === 1) {
+			log({ workerId: 0, testName: 'CPP_Ext_Unknown_Sync', passed: true, message: 'ag_ext_sync returned the default value when the extension was not registered (error path)' });
 		} else {
-			log({ workerId: 0, testName: 'Error_Invalid_Target_Worker', passed: false, message: `Wrong error message: ${e.message}` });
+			log({ workerId: 0, testName: 'CPP_Ext_Unknown_Sync', passed: false, message: `Unknown sync ext error path failed (got ${res})` });
 		}
+	} catch (e) {
+		log({ workerId: 0, testName: 'CPP_Ext_Unknown_Sync', passed: false, message: `Exception: ${e.message}` });
+	}
+
+	// 4. JS_Ext_Unknown_Async_Rejects (unregistered extension -> rejected future)
+	try {
+		const futPtr = await runtime.callExport(0, 'test_ext_unknown_async');
+		try {
+			await runtime.wrapFuture(futPtr).awaitResult('int32');
+			log({ workerId: 0, testName: 'JS_Ext_Unknown_Async_Rejects', passed: false, message: 'Future should have been rejected for an unregistered extension' });
+		} catch (e) {
+			const ok = e.message.includes('rejected');
+			log({ workerId: 0, testName: 'JS_Ext_Unknown_Async_Rejects', passed: ok, message: ok ? 'Unregistered extension correctly rejected the future (0xDEADBEEF)' : `Wrong error: ${e.message}` });
+		}
+	} catch (e) {
+		log({ workerId: 0, testName: 'JS_Ext_Unknown_Async_Rejects', passed: false, message: `Exception: ${e.message}` });
+	}
+
+	// 5. JS_Future_Rejection_ErrorCode
+	try {
+		const futPtr = await runtime.callExport(0, 'test_reject_future');
+		const fut = runtime.wrapFuture(futPtr);
+		const code = fut.errorCode; // rejected synchronously in C++ before return
+		try {
+			await fut.awaitResult('int32');
+			log({ workerId: 0, testName: 'JS_Future_Rejection_ErrorCode', passed: false, message: 'awaitResult should have thrown for a rejected future' });
+		} catch (e) {
+			const ok = e.message.includes('rejected') && code === 0xDEADBEEF;
+			log({ workerId: 0, testName: 'JS_Future_Rejection_ErrorCode', passed: ok, message: ok ? 'Rejected future exposed errorCode 0xDEADBEEF and awaitResult threw' : `code=${code}, err=${e.message}` });
+		}
+	} catch (e) {
+		log({ workerId: 0, testName: 'JS_Future_Rejection_ErrorCode', passed: false, message: `Exception: ${e.message}` });
 	}
 }

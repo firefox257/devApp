@@ -33,6 +33,13 @@ uint32_t test_create_future() { return (uint32_t)(uintptr_t)ag_create_future(); 
 ag_export(test_resolve_future)
 uint32_t test_resolve_future(ag_future* f) { ag_resolve_future(f, 99); return 0; }
 
+ag_export(test_reject_future)
+uint32_t test_reject_future() {
+	ag_future* f = ag_create_future();
+	ag_reject_future(f, 0xDEADBEEF);
+	return (uint32_t)(uintptr_t)f;
+}
+
 ag_export(dummy_sync_target)
 uint32_t dummy_sync_target() { return 42; }
 
@@ -209,6 +216,9 @@ ag_future* test_yield_task_js(uint32_t* counter_ptr) {
 	ag_return 7;
 }
 
+// ==========================================
+// EXTENSION TESTS (heap-pointer ABI)
+// ==========================================
 ag_export(test_ext_main_async)
 ag_future* test_ext_main_async() {
 	ag_future* f = ext::add_async(10, 25);
@@ -249,12 +259,55 @@ ag_future* test_ext_worker_async_promise() {
 	ag_return (res == 42) ? 1u : 0u;
 }
 
+// Worker-local fire-and-forget runs synchronously inside the import call,
+// so the borrowed counter is already incremented when control returns.
 ag_export(test_ext_fire_and_forget)
 uint32_t test_ext_fire_and_forget() {
 	uint32_t* counter = (uint32_t*)malloc(sizeof(uint32_t));
 	*counter = 0;
 	ext::fnf_increment(counter);
-	return 1;
+	uint32_t val = __atomic_load_n(counter, __ATOMIC_SEQ_CST);
+	free(counter); // counter is borrowed by the extension; C++ owns and frees it
+	return val == 1 ? 1 : 0;
+}
+
+// New ABI: ag_string argument passed as an owned heap C-string pointer.
+ag_export(test_ext_string_async)
+ag_future* test_ext_string_async() {
+	ag_string s = "hello world";
+	ag_future* f = ext::strlen_async(s);
+	int len = ag_await(int, f);
+	ag_return len == 11 ? 1 : 0;
+}
+
+// New ABI: class-pointer result. JS creates via the exported create fn and
+// returns the pointer; C++ awaits it (ownership transfers) and deletes it
+// via the exported delete fn. NEVER cppfree a class object from JS.
+ag_export(create_TestPoint)
+TestPoint* create_TestPoint() { return new TestPoint(); }
+
+ag_export(delete_TestPoint)
+void delete_TestPoint(TestPoint* p) { delete p; }
+
+ag_export(test_ext_class_ptr)
+ag_future* test_ext_class_ptr() {
+	ag_future* f = ext::make_point_async(3, 4);
+	TestPoint* p = ag_await(TestPoint*, f);
+	bool pass = p && p->x == 3 && p->y == 4;
+	if (p) delete_TestPoint(p);
+	ag_return pass ? 1 : 0;
+}
+
+// Error paths: unregistered extension names.
+ag_export(test_ext_unknown_sync)
+uint32_t test_ext_unknown_sync() {
+	int res = ag_ext_sync(int, ag_ext::main, "definitely_not_registered", nullptr);
+	return res == 0 ? 1 : 0; // error path returns the default value
+}
+
+ag_export(test_ext_unknown_async)
+uint32_t test_ext_unknown_async() {
+	return (uint32_t)(uintptr_t)ag_ext_async(int, ag_ext::main, "definitely_not_registered", nullptr);
 }
 
 // ==========================================

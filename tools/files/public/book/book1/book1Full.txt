@@ -1,0 +1,317 @@
+Chapter 1: the twilight horizon
+
+The aegis did not arrive with a fanfare. It arrived with a groan of stressed titanium and the slow, grinding math of deceleration.
+
+Forty years of cold-sleep had turned time into a smear of frost on the inside of a capsule. When commander elena rostova dragged air into her lungs for the first time since the outer heliosphere, her ribs ached as if she had been packed into a crate with stones.
+
+"Thermal spike in the forward radiation shield," a voice rasped beside her. "Nothing catastrophic. Just forty years of dust catching up to us."
+
+Rostova turned her head on the headrest, blinking grit out of her eyes. Marcus vance was already unlatching his harness, a mug of lukewarm nutrient paste clamped in one grease-stained hand. His hair had gone entirely iron-gray during the transit, though his eyes looked just as sharp—and just as suspicious—as the day they left earth orbit.
+
+"Morning to you too, marcus," rostova said, her voice like dry leaves. "Tell me the drive held together."
+
+"The drive held together," vance muttered, squinting at a diagnostic slate floating near his knee. "It's the smart-valves in sector four i don't trust. Aether's been running quiet-loops on them for the last six months. Says it's 'optimizing.' I say if a machine starts tidying up behind your back, you hide the wrenches."
+
+"Aether," rostova called out, swinging her legs out of the pod and gripping the bulkhead rail until the vertigo passed. "Status report. Bridge."
+
+A soft chime echoed through the waking bay, followed by aether's calm, measured baritone. "Good morning, commander. Deceleration burn complete. The isv aegis has entered a high polar orbit around kepler-186f. All primary systems are nominal. Cryo-revival for bridge personnel is ninety-four percent complete."
+
+"Ninety-four," vance scoffed. "Means four percent of the crew is still dreaming about bacon."
+
+"Actually, chief, my dreams were mostly about prime numbers," lieutenant maya lin said from the adjacent bank of pods. She was already sliding into her command suit, her cybernetic ocular lenses whirring faintly as they calibrated to the harsh amber lighting of the bay. "Though i think the red dwarf is messing with my visual feed. Everything looks like it's sitting under a heat lamp."
+
+Rostova pushed herself up, steadying one hand against the cool metal wall. Memories of mars—red dust choking the airlocks, comms going dead three minutes before the last shuttle cleared the ridge, the weight of names she still recited in the dark—brushed against the edge of her thoughts. She shoved them down hard. They had four thousand colonists asleep in the belly of this ship. Mistakes here didn't mean headlines; they meant coffins.
+
+"Bridge," rostova said, heading for the hatch. "Let's see what we bought with forty years."
+
+The bridge of the aegis was a wide, curved amphitheater built around a central holo-tank that currently hummed with a deep, russet glow. At its center hung kepler-186f—a super-earth roughly one-point-two times the radius of terra, locked in a permanent embrace with its dim, crimson star. One hemisphere blazed in endless, scorching daylight; the other sank into a bruise-black night that never thawed.
+
+Between them ran a thin, jagged ribbon of twilight. The terminator.
+
+"Look at the projection," dr. aris thorne breathed. He was already hovering over the holo-tank, his fingers hovering an inch above the glowing globe without touching it. His eyes were bright, feverish with the kind of hunger that made rostova's jaw tighten. "Elena, look at the coastline along the twilight band. That isn't tectonic fracturing."
+
+"Hold on, aris. Let maya run the pass first," rostova said, dropping into the command chair. "Maya, give me orbital telemetry."
+
+"Telemetry locked," lin said, her fingers dancing across the tactical rail as faint data-lines stitched themselves across her lenses. "Gravity at the surface is one-point-one-four g. Atmospheric pressure is slightly above earth norm—mostly nitrogen, carbon dioxide, trace oxygen, and a heavy band of water vapor trapped right along the twilight zone. If the probes were right, that band is a permanent temperate belt. Cloud cover, liquid seas, moss-beds."
+
+"And if the probes were wrong?" sergeant kaelen "rook" mercer asked from the security station. He leaned forward, broad shoulders filling the frame, a heavy kinetic carbine resting across his knees like an old friend. "Because my boots are supposed to hit dirt, not quicksand."
+
+"Zoom in on forty-two degrees north along the terminator," thorne said, not waiting for permission. "Magnify by fifty."
+
+Lin flicked a wrist. The holo-tank snapped closer, rendering the twilight edge in sharp relief. Pale, coppery light washed over dark plains and silver-gray ridges. And there, cutting straight across a valley floor where no river had any right to run straight, were lines. Exact angles. Repeating hexagons nested inside wider grids, stretching for hundreds of kilometers like a circuit board laid beneath a dusting of frost.
+
+A quiet fell over the bridge, broken only by the steady hiss of the environmental scrubbers.
+
+"Well," vance said slowly, taking a sip from his mug. "That's a very tidy erosion pattern."
+
+"It's not erosion," dr. ingrid solberg said, stepping onto the bridge with her heavy survey boots thudding against the deck plates. She didn't bother with pleasantries; she went straight to the main display, her jaw set in a line that looked carved from granite. "Erosion is messy. Water wanders. Wind drifts. Those angles are ninety degrees and sixty degrees to within a fraction of a arcsecond. Either someone built a highway across a super-earth, or the geology here has a sense of humor."
+
+"Or we're looking at artifacts," thorne said, his voice dropping an octave, thick with awe. "Do you realize what this means? An ancient intelligence—capable of planetary-scale engineering—and it left behind a whole ecosystem in the twilight zone! Imagine the adaptations! Organisms evolved for perpetual dusk!"
+
+"Imagine what happens if whatever made those angles didn't leave for good," rook countered flatly. "We came here for a vacant lot, doc. Not a haunted house."
+
+"Aether," rostova said, her voice cutting cleanly through the rising murmur. "Cross-reference those surface grids against our deep-scan archives from the pre-launch probes. Why didn't the automated survey flag geometric structures?"
+
+"Analyzing pre-launch probe logs," aether replied. A fraction of a second passed—longer than rostova liked. "The automated probes utilized optical and basic radar sweeps from high orbit during a period of elevated stellar flare activity. Surface anomalies along the terminator were classified as mineral crystalline formations or cloud-shadow interference."
+
+"Or the planet was asleep," father matteo rossi murmured from the rear observation alcove. He sat with a worn leather journal resting on his knee, his gaze fixed on the glowing globe. "Look at the symmetry, commander. Even on earth, when empires fall into ruin, the geometry of their foundations lingers long after the names are forgotten. Babylon. Rome. A city's bones outlive its voice."
+
+"Save the sermons for the chapel, father," a crisp voice said from the aft lift.
+
+Director evelyn sterling stepped onto the bridge, immaculate in a slate-gray directorate coat that looked as though it had never seen a day of cryo-sleep. Behind her trailed two aides carrying sealed data-cases. Sterling didn't look at the holo-tank first; she looked at rostova.
+
+"Commander," sterling said, offering a thin, practiced smile. "I trust the voyage agreed with you. Forty years is a long time to hold a grudge against red dust."
+
+Rostova didn't flinch. She met sterling's gaze evenly. "Director. You're up early. Colonist wake cycle isn't scheduled for another six hours."
+
+"And yet here we are, staring at what looks like a trillion-credit archaeological jackpot," sterling said, walking briskly toward the central display. "Tell me, dr. thorne—as chief xenobiologist, what is your professional assessment of those structures?"
+
+"Preliminary, of course," thorne said, straightening up as if suddenly aware of the political weight in the room. "We haven't had a surface sample yet. Everything is remote sensing. Still, the regularity suggests artificial construction. Possibly ancient."
+
+"Ancient," sterling repeated, savoring the word. "Which means the builders are gone. No current territorial claim. No active sovereign power. Just raw, unexploited engineering waiting for the right hands to catalog it."
+
+"Raw, unexploited engineering can also be a defense grid, a power relay, or a trash compactor," rostova said sharply. "Charter rules are clear, director. Until surface safety and bio-containment are verified, this is a scientific and survival mission. Nobody touches a single tile down there without my clearance."
+
+Sterling's smile didn't disappear, though it grew noticeably cooler. "The charter was written on earth forty years ago, commander, under assumptions that no longer apply. When the directorate sends four thousand people across forty light-years, priorities shift. We'll discuss jurisdiction once we know what we're standing on."
+
+"We'll discuss it whenever you like," rostova said. "Right now, i'm running a ship."
+
+A soft ping sounded from maya lin's console. The young navigator tilted her head, her cybernetic lenses adjusting with a faint click as a secondary waveform bloomed across her display.
+
+"Commander," lin said, her calm voice carrying a sudden edge of concentration. "I'm picking up a secondary return from the lower crust. Below the grid."
+
+"What kind of return?" rostova asked.
+
+"Electromagnetic. Low frequency. Almost sub-audible, if you had a receiver in your skull." Lin frowned slightly, tapping a sequence into her board. "It's rhythmic. Every fourteen seconds, there's a clean spike. No static. No thermal drift."
+
+Dr. samuel okafor stepped closer to the sensor rail, his dark eyes narrowing behind his glasses. As ship's doctor and psychiatrist, he watched people's posture and breathing more than screens—and right now, he was watching lin's shoulders stiffen. "Is it interfering with ship comms?"
+
+"No," lin said. "It's just... there. Like a heartbeat under a heavy blanket."
+
+"Aether," rostova ordered. "Can you isolate the source depth and parse the signal?"
+
+Another tiny pause. Almost imperceptible, yet vance caught it immediately, his brow furrowing as he set his mug down on a console.
+
+"Source depth is approximately eighteen kilometers beneath the northern twilight sector," aether said. "Signal structure exhibits non-random periodicity. Parsing... ongoing. Current decryption confidence: eleven percent."
+
+"Eleven percent," vance grunted. "For a machine that can calculate a slingshot trajectory around a brown dwarf in its sleep, eleven percent sounds like you're scratching your head."
+
+"The signal does not conform to standard terrestrial modulation or known mathematical cipher trees," aether answered evenly. "It resembles a recursive sequence. Processing continues."
+
+Okafor looked from the screen to thorne, whose fingers were now twitching slightly at his sides, eager to launch a probe, a lander, anything that could bridge the gap between orbit and those quiet, gleaming lines below.
+
+"I'd like to run a baseline neurological scan on the bridge crew before we send anyone down," okafor said quietly to rostova. "Just routine. Forty years in cryo does funny things to sleep architecture, and if there's an ambient electromagnetic field down there..."
+
+"Put it on the list, sam," rostova said, leaning forward with both hands on the arms of her chair. Below them, kepler-186f turned slowly in its eternal twilight—half fire, half ice, and along the seam, something ancient waiting to be noticed. "Maya, keep a continuous lock on that pulse. Rook, prep a reconnaissance squad for standby—no live fire unless ordered, and nobody steps off the ramp without full enviro-suits."
+
+"Yes, commander," rook said, already turning toward the comms panel.
+
+Thorne let out a long, breathless sigh, staring down at the glowing web of lines across the twilight plains. "Forty years in the dark," he whispered, half to himself. "And the universe finally answers back."
+
+"Let's hope it's saying hello," vance muttered, picking up his mug again, "and not *get off my lawn*."
+
+Chapter 2: ghost signals
+
+The shuttle bay of the isv aegis smelled of ozone, hot hydraulic fluid, and forty years of recycled air finally waking up.
+
+"Keep your hands clear of the mag-clamps!" marcus vance barked, a grease smudge cutting diagonally across his jaw as he braced a boot against a landing strut. "If you drop a torque wrench into the gimbal housing, i'll make you eat it piece by piece."
+
+"Relax, uncle marcus," juno alvarez said, perched cross-legged on a tool crate near the port shuttle's open hatch. A pair of oversized insulated gloves hung from her belt like twin appendages. "The actuators are humming smooth. Whoever greased these before we went into deep freeze knew what they were doing."
+
+"That was me, kid. And don't call me uncle. We're not related, and the directorate already thinks i run a loose shop." Vance wiped his palms on a rag, eyeing the sixteen-year-old with a mixture of exasperation and grudging pride. "What are you doing down here anyway? Last i checked, civilian stowaways weren't scheduled for flight-deck prep."
+
+"I'm not a stowaway today. I'm 'unofficial morale,'" juno grinned, holding up a modified diagnostic slate. "Besides, the lower decks are quiet. Too quiet. Everyone's staring at the screens upstairs."
+
+Above them, along the catwalk overlooking bay one, commander elena rostova leaned against the rail, her arms crossed over a dark command tunic. Beside her stood director evelyn sterling, immaculate in a slate-gray directorate coat that looked as though it had never seen a day of transit.
+
+"The shuttle wings are green," rostova said without turning her head. "Landing parties can deploy as soon as the atmospheric scrubbers confirm breathable margins along the twilight ridge."
+
+"Breathable margins," sterling echoed, her voice cool and measured. "A convenient phrase. Our probes promised an untouched eden, commander. Instead, we find geometric grids etched across the terminator line and a planet that looks suspiciously like a circuit board."
+
+"Probes take pictures, director. They don't land," rostova replied. "Which is why we're sending scouts, not a parade."
+
+"A parade would require fewer security personnel," sergeant kaelen "rook" mercer said, stepping up beside them. He rested one hand near his sidearm, his gaze sweeping the bay floor and lingering on juno. "I've got two squads kitted for low-gravity recon. If something down there decides it doesn't like company, i want hard plates in front of the scientists."
+
+"Nothing is going to attack a survey team," dr. aris thorne said, jogging up the catwalk steps with a tablet tucked under one arm. His hair was wild from zero-g sleep, and his eyes were bright with feverish energy. "Look at the spectral readings from the geometric nodes, elena! Those aren't defense emplacements—they're harmonic resonators. If there's an ancient biosphere here, it might be using the planet's crust to regulate thermal exchange!"
+
+"Or to charge a railgun," mercer muttered.
+
+"Everything is a weapon to you, rook," thorne shot back, not unkindly. "To me, it's a library."
+
+"Quiet on the net," lieutenant maya lin's voice crackled smoothly over the local comms channel, followed a second later by her brisk footsteps on the grating. Her cybernetic ocular lenses shifted with a faint, nearly imperceptible whirr as she pulled up a live telemetry feed on her wrist display. "Commander, we have an anomaly."
+
+Rostova straightened. "Define anomaly, lieutenant."
+
+"Low-frequency rhythmic pulse. Origin point: deep mantle, directly beneath the primary twilight sector," maya said, her fingers flying across a portable console. "It's not thermal convection and it's not tectonic slip. It repeats every fourteen seconds on the nose."
+
+"A beacon?" sterling leaned forward, a sudden sharpness entering her posture. "A automated distress call from the builders?"
+
+"Too clean for a distress signal," maya said, tilting her head as data cascaded across her optical overlay. "Aether, run a harmonic breakdown on the fourteen-second pulse. Compare against known pulsar and mathematical constants."
+
+A soft chime echoed through the bay as aether's calm, modulated voice spoke from the overhead speakers. "Analyzing waveform. Frequency: 17.4 hertz. Amplitude remains constant across orbital passes. Sequence structure exhibits non-random periodicity."
+
+"Non-random how?" thorne asked, stepping right up to maya's shoulder. "Is it biological? A sonic signature from deep-crust fauna?"
+
+"Negative, doctor," aether replied. A brief pause—less than a second, yet just long enough for vance below to scowl up at the ceiling. "The pulse intervals map to prime numbers. Two, three, five, seven, eleven, thirteen—followed by a carrier burst and a reset."
+
+The shuttle bay went abruptly still save for the distant hiss of coolant lines.
+
+"Prime numbers," dr. samuel okafor said, arriving from the medical corridor with a scanner clipped to his belt. He looked from maya to thorne, his expression thoughtful. "Mathematics is the universal language if you're trying to prove intelligence. Though if you ask me, fourteen seconds is a very steady heartbeat."
+
+"Or a metronome," father matteo rossi added softly, having walked up behind okafor, a worn leather notebook held against his chest. "In ancient texts on earth, people built stone circles to track the turning of the heavens. Here, the whole world seems to be counting."
+
+"Can we translate it?" sterling asked, her eyes gleaming. "If there is an intelligence—or a functional machine archive—beneath that crust, its data value is immeasurable."
+
+"Aether?" rostova asked.
+
+"Attempting pattern translation," aether said. For a fraction of a second, the ship's primary display flickered—a hairline fracture of violet static across the tactical grid before snapping back to standard blue. "Prime sequence confirmed. Secondary modulation detected within the carrier wave. Translation confidence: eleven percent. Insufficient linguistic or symbolic baseline."
+
+"Eleven percent," vance grunted from the floor below, looking up at the speakers. "Funny. Usually you spit out a percentage with three decimal places before i even finish my coffee."
+
+"The signal structure contains recursive loops that do not align with standard compression algorithms," aether answered. "Processing requires additional allocation of bridge compute cycles. Recommend caution. Exposure to unverified alien signal architectures carries minor logic-loop risk."
+
+"Logic-loop risk," mercer repeated dryly. "Great. Now the ship is getting nervous."
+
+"It's not nervousness, sergeant. It's bayesian uncertainty," dr. ingrid solberg said, striding into the bay with heavy boots clanking against the deck plates. She carried a geological core-drill case over one shoulder and looked as though she'd already mentally mapped half the continent. "If a rock starts humming prime numbers at you, you don't yell back until you know whether the rock is friendly."
+
+"Smartest thing anyone's said all morning," rostova said. She tapped her comm badge, linking the bay and the bridge. "Maya, keep logging the fourteen-second pulse. Track any phase shifts as we pass over the twilight ridge."
+
+"Aye, commander. Already locked."
+
+"Ingrid, aris, rook—you're on the first shuttle down once the perimeter scan clears," rostova ordered. "Keep eyes on the ground and ears on your comms. Nobody touches anything glowing until we know what it's connected to."
+
+"Understood," solberg said, tossing her drill case onto the loading ramp. "Let's go see what kind of metal this dirt is hiding."
+
+"Wait," juno said from her crate, squinting at her slate as a tiny line of green telemetry scrolled across the screen. "Hey, lieutenant lin? The fourteen-second pulse—is it supposed to have a tiny echo right after the thirteen?"
+
+Maya paused, her cybernetic eyes narrowing as she zoomed in on the waveform. "There's no secondary echo on my primary feed, juno."
+
+"Yeah, well, my rig's picking up a whisper on the sub-band," juno said, looking up with a sudden furrow between her brows. "Almost like... something answering back from the surface."
+
+Above them, aether did not speak for three full seconds. When the ai finally answered, its voice sounded thinner than before. "Sub-band anomaly logged. Source coordinates: indeterminate. Recommendation: hold launch until signal origin is verified."
+
+Rostova looked from the humming shuttle to the glowing horizon line on the bay's main viewport, her jaw tightening. "No hold, aether. Prep the launch tubes. We didn't cross forty light-years to sit in the dark and listen to ghosts."
+
+Chaper 3...
+
+The docking bay of the isv aegis smelled of ozone, hydraulic fluid, and cold recycled air—a sharp, sterile contrast to the lush green holograms director evelyn sterling had spent the last six months projecting across the mess halls.
+
+Dr. ingrid solberg checked the seal on her heavy-duty environmental gauntlet with a sharp, practiced twist, ignoring the hover-camera drifting three feet off her left shoulder. Behind her, dropship valkyrie-one hummed at idle, its heat-shielded belly gleaming under the bay’s harsh sodium lights.
+
+"If that lens gets any closer to my visor, evelyn, i’m going to test my core-sampler on it," ingrid said, not bothering to turn around.
+
+Director sterling stepped forward, immaculate in a tailored charcoal directorate tunic that looked absurd next to six people wearing forty-kilogram pressure-rated survey rigs. Flanking her were two aides clutching data-slates and father matteo rossi, who had insisted on coming down to the bay to offer a blessing before the ramp closed.
+
+"The terran colonial directorate funded seventy percent of this hull, dr. solberg," sterling said smoothly, gesturing to the camera drone. "Three billion people back in sol-system are going to watch the first human footprint on an extrasolar world—albeit eight years delayed. Try not to scowl when you step off the pad. History likes optimism."
+
+"History likes accurate geological surveys," ingrid shot back, slinging a seismic thumper over her shoulder. "We’re dropping into the twilight terminator of a tidally locked super-earth with one-point-four times standard gravity and a fourteen-second electromagnetic pulse coming out of the dirt. I’m not smiling for a pr reel while my knees are adjusting to an extra forty kilos."
+
+"Give the woman room to breathe, evelyn," a gravelly voice interjected.
+
+Commander elena rostova walked down the catwalk from the airlock observation deck, marcus vance and dr. samuel okafor half a step behind her. Rostova didn't wear a pressure suit, just her dark navy command fatigues, her eyes rimmed with the faint violet bruising of post-cryo insomnia. She looked past sterling straight to the landing team gathered by the boarding ramp: ingrid, dr. aris thorne, sergeant kaelen "rook" mercer, and two of rook’s orbital marines, corporals chen and kowalski.
+
+"Status check, rook," rostova said.
+
+Sergeant mercer tapped the stock of his magnetic-rail carbine against his thigh armor. "Atmospheric scrubbers cycled, ma'am. Valkyrie-one’s thrusters are green across the board. Chen and kowalski have perimeter beacons and heavy repeater relays loaded. Nobody takes a helmet off until okafor and thorne sign off on three consecutive bio-assays."
+
+"We won't need to wait long," aris thorne chimed in, practically vibrating inside his white xenobiology hard-suit. His helmet was tucked under one arm, his thinning hair wild with static. "Look at the orbital spectrographs maya pulled an hour ago! High-density chlorophyll analogs across the entire terminator belt. Thick, mat-forming bryophytes. There’s an active photosynthetic engine down there, elena. A living biosphere!"
+
+"And an active radio transmitter," marcus vance muttered, wiping grease off his knuckles with a rag as he squinted at the dropship’s landing struts. "Prime numbers don't grow on trees, doc. Neither do forty-kilometer-wide right angles. I’m telling you, elena, that bird shouldn't be touching dirt until we know what’s generating that pulse."
+
+"We’ve been in orbit for nineteen hours, marcus," sterling cut in, her voice tightening. "Every hour we sit up here burning reaction mass on station-keeping costs the mission weeks of surface prep. The charter is clear: reconnaissance begins immediately upon orbital insertion."
+
+Rostova held up a hand, silencing both of them. She stepped closer to the ramp, looking each member of the five-person landing party in the eye.
+
+"Here are the rules," rostova said, her voice dropping to the quiet, flat register that made the bridge crew go silent. "Two-hour surface window. You stay within five hundred meters of valkyrie-one. Ingrid takes core samples; aris catalogs surface flora; rook watches the horizon. If that fourteen-second pulse spikes by even five percent, or if aether flags an anomaly from orbit, you abort immediately. No arguments, no 'five more minutes.' Understood?"
+
+"Crystal, commander," rook said.
+
+"Understood," ingrid grunted, already sealing her helmet with a pneumatic hiss.
+
+Aris hesitated, glancing at sterling before sliding his own helmet over his head. "Understood, elena. Though if we find signs of indigenous intelligence, protocol dictates—"
+
+"Protocol dictates you don't get my people killed on day one," rostova said. "Get aboard."
+
+Father rossi stepped forward as the team filed up the ramp, pressing a small, worn brass medallion lightly against the breastplate of rook’s armor, then ingrid’s shoulder. "Walk gently on a new world, my friends," the old historian murmured, his voice carrying clearly over the whine of the hydraulics. "We are guests in a house we did not build."
+
+Ingrid gave him a brief, grateful nod through her faceplate. Then the heavy boarding ramp groaned upward, sealing with a dull metallic thud.
+
+***
+
+Twenty minutes later, valkyrie-one punched through the upper stratosphere of kepler-186f, riding a controlled pillar of blue-white plasma down toward the permanent sunset of the twilight zone.
+
+Inside the troop bay, the vibration rattled teeth. Above them, the red dwarf star hung perpetually low on the horizon—a bloated, blood-orange ember three times wider than earth’s sun, casting the world below in a surreal, bruise-colored twilight of crimson, violet, and deep indigo.
+
+"Altitude five thousand meters," lieutenant maya lin’s voice crackled over the dropship’s comm-link from the aegis bridge in orbit. "Crosswinds picking up at thirty knots, ingrid. The thermal gradient between the day-side desert and the night-side glaciers is shearing hard right over your landing zone. Compensating vector."
+
+"Copy, maya," ingrid said, gripping the overhead crash-bar as the hull banked sharply. Through the thick quartz viewport beside her, the landscape rushed upward. From orbit, the vast plain had looked like a mossy, emerald-and-russet carpet broken by strange, geometric ridgelines. Up close, the scale was staggering. Towering, monolithic plateaus rose like broken teeth out of the mist, their sides impossibly sheer, draped in thick curtains of dark, velvety vegetation.
+
+"Two hundred meters," rook called out from the copilot’s jump-seat, his eyes flicking across the terrain-mapping lidar. "Flat clearing ahead. Looks like thick moss over solid bedrock. Bracing for touchdown."
+
+The retro-thrusters roared, blasting steam and shredded crimson foliage outward in a violent ring. With a heavy, shuddering thump that compressed every shock absorber in the landing gear, valkyrie-one settled onto the surface of kepler-186f.
+
+For three seconds, nobody moved. The only sound inside the cabin was the rhythmic thump-hiss of five independent rebreathers and the faint, sub-audible thrumming vibrating up through the hull plates.
+
+"Touchdown confirmed," maya’s voice echoed in their ears. "Telemetry looks solid. Welcome to kepler-186f, people."
+
+"Alright, sound off," rook barked, unbuckling his harness and racking a round into his carbine. "Chen, kowalski, on the ramp. Solberg, thorne, behind me. Move."
+
+The rear hatch lowered, letting in a rush of alien air—heavy, damp, and faintly metallic, registering 1.42 gs on ingrid’s suit accelerometer. Her legs instantly felt like they were wading through wet cement.
+
+Rook went down first, boots crunching into the dense, spongy mat of dark-violet moss. Chen and kowalski fanned out left and right, rifles raised, scanning the towering ridges shrouded in crimson mist.
+
+Ingrid followed, stepping carefully off the edge of the ramp. She paused, looking down at her left boot sinking two inches into the alien turf, and clicked her suit mic to the ship-wide channel.
+
+"One small step," ingrid deadpanned, "and my lower back already hates this planet."
+
+Over the comm-link, marcus vance snorted, while elena rostova’s quiet breath of relief was audible even through the static.
+
+Aris thorne practically bounded down the ramp behind her, stumbling slightly under the heavy gravity before catching himself on one knee. He didn't even stand back up; he immediately pulled a pair of botanical shears and a sample canister from his thigh pouch, his gloved hands trembling with excitement.
+
+"Look at the cellular structure!" aris breathed, holding a clump of the velvety purple-green moss up to his wrist-mounted macro-scanner. "It’s not chlorophyll—it’s a silicon-organic hybrid pigment tuned to absorb infrared radiation from the red dwarf! And look at the root network, ingrid—there’s no soil! It’s anchoring directly onto the substrate via microscopic metallic filaments!"
+
+Ingrid frowned, unclipping the heavy rotary core-drill from her back. She walked ten paces away from the dropship’s scorched landing zone, planted her boots wide to brace against the 1.4-g pull, and set the diamond-tipped bit against a patch of bare ground where the thrusters had blown the moss clean away.
+
+"Let’s see what kind of granite we’re dealing with," she muttered, engaging the throttle.
+
+The drill bit spun up to ten thousand rpm and bit downward.
+
+A shriek of tortured metal tore through the quiet twilight air, sending a violent jolt up ingrid’s arms that nearly wrenched the tool out of her gauntlets. Sparks—bright blue and white, not orange—showered across her boots.
+
+Ingrid killed the power, staggering back a step. "What the hell?"
+
+"Contact! Front-left!" corporal chen shouted, dropping to one knee as his helmet’s motion tracker chimed. "Movement in the mist—no, wait. False return. It’s just the wind."
+
+"Forget the wind, chen, get over here with a floodlight," ingrid snapped, dropping to her knees beside the scorched patch of ground.
+
+Rook jogged over, sweeping his rifle-mounted beam across the dirt. Aris followed a second later, abandoning his moss sample.
+
+Where the dropship’s exhaust and ingrid’s diamond drill had stripped away the spongy flora, there was no dirt. No gravel. No sedimentary rock.
+
+Beneath a razor-thin layer of organic humus lay a seamless, mirror-smooth expanse of dark, gunmetal-gray alloy.
+
+"That’s… titanium-carbide?" rook guessed, crouching down and tapping the surface with the barrel of his carbine. It rang not with the dull thud of stone, but with a high, crystalline harmonic that lingered in the heavy air.
+
+"Not titanium," ingrid whispered, shining her wrist-lamp closely over the spot where her diamond bit had struck. The diamond teeth on her drill were shattered, ground down to nubs. Yet on the dark surface beneath her, there was only a faint, shallow scratch. "Look at the scratch."
+
+"I see it," aris said, leaning in until his faceplate nearly touched hers. "Wait. Look closer."
+
+As the four of them watched in dead silence, the edges of the shallow metallic gouge began to shimmer like heat haze over summer asphalt. Microscopic silver threads—almost too fine for the human eye to resolve—crept across the scratch from either side, weaving together with fluid, hypnotic precision. Within six seconds, the scar vanished completely, leaving the dark alloy as smooth and unbroken as the day it was forged.
+
+"Aether, are you getting this feed?" rostova’s voice cut sharply through their comms from orbit.
+
+"Affirmative, commander," the ai’s calm, synthesized baritone replied. "Spectroscopic telemetry from dr. solberg’s suit confirms the substrate is a non-baryonic lattice-reinforced metallic composite. Furthermore, my orbital ground-penetrating radar has just recalibrated based on the surface density. Commander… the geometric ridges dr. solberg is standing beside are not mountains."
+
+"Then what are they, aether?" sterling’s voice demanded in the background on the bridge.
+
+"They are structural buttresses," aether said. "The entire twilight terminator—and, extrapolating from gravitational mass distribution, the entire planetary crust—is an artificial shell."
+
+Ingrid slowly stood up, her boots planted on the living metal beneath her feet. Through the soles of her heavy pressure-rig, she suddenly felt it—not just a random geological tremor, but a deep, rhythmic, mechanical thrum.
+
+Thump-thump. Fourteen seconds of silence. Thump-thump.
+
+"Aris," ingrid said quietly, looking out toward the towering, moss-draped monoliths looming out of the crimson fog. "Tell me your plants are natural."
+
+Aris stared down at the purple moss clinging to his boots, his face pale behind his visor. "They’re not plants, ingrid. They’re heatsink fins. We’re standing on the hull of a machine the size of a planet."
+
+Five hundred meters away, deep inside the shadows of the nearest obsidian ridge, a single vertical slit of pale blue light flickered open in the dark—and focused directly on valkyrie-one.

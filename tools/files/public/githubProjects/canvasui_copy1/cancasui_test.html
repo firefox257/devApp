@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CanvasUI - C++ / Autogen test bench</title>
+<script>
+(function () {
+'use strict';
+if (window.__consoleCaptureInstalled) return;
+window.__consoleCaptureInstalled = true;
+window.__consoleBuffer = [];
+window.__consoleListeners = [];
+const MAX_ENTRIES = 2000;
+const MAX_ENTRY_TEXT = 12000;
+const orig = {};
+function makeReplacer() {
+const seen = new WeakSet();
+return function (key, value) {
+if (typeof value === 'object' && value !== null) {
+if (seen.has(value)) return '[Circular]';
+seen.add(value);
+}
+if (typeof value === 'bigint') return value.toString();
+if (typeof value === 'function') return '[function ' + (value.name || 'anonymous') + ']';
+return value;
+};
+}
+function formatArg(v) {
+try {
+if (v instanceof Error) return v.stack || (v.name + ': ' + v.message);
+if (typeof v === 'string') return v;
+if (v === null) return 'null';
+if (v === undefined) return 'undefined';
+if (typeof v === 'function') return '[function ' + (v.name || 'anonymous') + ']';
+if (typeof v === 'object') {
+try {
+const s = JSON.stringify(v, makeReplacer(), 2);
+return s === undefined ? String(v) : s;
+} catch (err) {
+return '[unserializable object: ' + (err && err.message ? err.message : err) + ']';
+}
+}
+return String(v);
+} catch (err) {
+return '[format error]';
+}
+}
+function formatArgs(args) {
+try {
+let out = Array.prototype.slice.call(args).map(formatArg).join(' ');
+if (out.length > MAX_ENTRY_TEXT) out = out.slice(0, MAX_ENTRY_TEXT) + '...[truncated]';
+return out;
+} catch (err) {
+return '[console format failed]';
+}
+}
+function now() {
+const d = new Date();
+const ms = String(d.getMilliseconds()).padStart(3, '0');
+return d.toTimeString().slice(0, 8) + '.' + ms;
+}
+function addEntry(level, args, source) {
+try {
+const entry = {
+t: now(),
+level: String(level || 'log'),
+source: String(source || 'console'),
+text: formatArgs(args || [])
+};
+window.__consoleBuffer.push(entry);
+while (window.__consoleBuffer.length > MAX_ENTRIES) {
+window.__consoleBuffer.shift();
+}
+for (let i = 0; i < window.__consoleListeners.length; i++) {
+try { window.__consoleListeners[i](entry); } catch (e) {}
+}
+return entry;
+} catch (err) { return null; }
+}
+window.__consoleAdd = addEntry;
+['log', 'info', 'warn', 'error', 'debug'].forEach(function (level) {
+orig[level] = console[level] ? console[level].bind(console) : function () {};
+console[level] = function () {
+addEntry(level, arguments, 'console');
+try { orig[level].apply(console, arguments); } catch (e) {}
+};
+});
+window.addEventListener('error', function (e) {
+if (e && e.target && (e.target.src || e.target.href)) {
+addEntry('error', ['Resource load failed: ' + (e.target.src || e.target.href)], 'resource');
+} else if (e && e.error) {
+addEntry('error', [e.error], 'window.onerror');
+} else if (e && e.message) {
+addEntry('error', [e.message], 'window.onerror');
+} else {
+addEntry('error', ['Unknown error'], 'window.onerror');
+}
+}, true);
+window.addEventListener('unhandledrejection', function (e) {
+addEntry('error', [e && e.reason ? e.reason : 'Unhandled promise rejection'], 'unhandledrejection');
+});
+})();
+</script>
+<style>
+:root {
+--ink:#0b0e14; --panel:#11151f; --panel2:#161b28; --line:#232a3d;
+--text:#e8ecf6; --dim:#8b93ab;
+--cyan:#35d0ff; --magenta:#ff4d9d; --amber:#ffb454; --green:#3ddc84; --red:#ff5d5d;
+--mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+}
+* { box-sizing:border-box; margin:0; padding:0; }
+html,body { height:100%; }
+body {
+background:var(--ink); color:var(--text);
+font:14px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;
+display:flex; flex-direction:column; height:100dvh; overflow:hidden;
+}
+::-webkit-scrollbar { width:10px; height:10px; }
+::-webkit-scrollbar-track { background:var(--panel); }
+::-webkit-scrollbar-thumb { background:#2a3350; border-radius:5px; border:2px solid var(--panel); }
+::-webkit-scrollbar-thumb:hover { background:var(--cyan); }
+* { scrollbar-width:thin; scrollbar-color:#2a3350 var(--panel); }
+header {
+flex:0 0 auto; display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+padding:10px 16px; background:linear-gradient(180deg,var(--panel2),var(--panel));
+position:relative; z-index:5;
+}
+header::after {
+content:''; position:absolute; left:0; right:0; bottom:-1px; height:1px;
+background:linear-gradient(90deg,var(--cyan),var(--magenta) 55%,var(--amber));
+opacity:.85;
+}
+.brand { display:flex; align-items:center; gap:10px; }
+.mark { width:26px; height:26px; flex:0 0 auto; }
+.brand h1 { font-size:15px; font-weight:700; letter-spacing:.4px; }
+.brand h1 span { color:var(--cyan); }
+.brand small { display:block; font-size:10.5px; color:var(--dim); font-family:var(--mono); letter-spacing:.3px; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; }
+.chip {
+font-family:var(--mono); font-size:10.5px; padding:3px 9px; border-radius:20px;
+border:1px solid var(--line); background:var(--ink); color:var(--dim); white-space:nowrap;
+}
+.chip b { color:var(--text); font-weight:600; }
+.chip.ok b { color:var(--green); } .chip.warn b { color:var(--amber); } .chip.err b { color:var(--red); }
+.spacer { flex:1; }
+.controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+select, .btn {
+font:600 12px system-ui,sans-serif; color:var(--text);
+background:var(--ink); border:1px solid var(--line); border-radius:8px;
+padding:6px 10px; cursor:pointer; transition:border-color .15s, background .15s, transform .1s;
+}
+select:hover, .btn:hover { border-color:var(--cyan); }
+.btn:active { transform:translateY(1px); }
+.btn.accent { background:linear-gradient(135deg,#0e3a4d,#123048); border-color:#1d5a75; color:var(--cyan); }
+.btn.accent:hover { border-color:var(--cyan); }
+.btn svg { vertical-align:-2px; margin-right:5px; }
+.btn.pulse { animation:pulseBtn 1.2s ease-in-out infinite; border-color:var(--amber); color:var(--amber); }
+@keyframes pulseBtn { 0%,100%{box-shadow:0 0 0 0 rgba(255,180,84,.5);} 50%{box-shadow:0 0 0 6px rgba(255,180,84,0);} }
+label.filebtn { display:inline-flex; align-items:center; }
+#fontFile { display:none; }
+#consoleBtn.console-error { border-color:var(--red); color:var(--red); }
+#consoleCount {
+margin-left:6px; padding:1px 6px; border-radius:999px;
+background:var(--line); font:600 10px var(--mono);
+}
+main { flex:1 1 auto; position:relative; min-height:0; background:var(--ink); }
+#stage { position:absolute; inset:0; }
+#fontBanner {
+position:absolute; left:50%; top:12px; transform:translateX(-50%); z-index:8;
+display:none; align-items:center; gap:10px; max-width:min(560px,92%);
+background:linear-gradient(135deg,#2a1a08,#20140a); border:1px solid var(--amber);
+color:var(--amber); border-radius:10px; padding:9px 14px; font-size:12.5px;
+box-shadow:0 10px 30px rgba(0,0,0,.5);
+}
+#fontBanner.show { display:flex; }
+#fontBanner b { color:var(--text); }
+footer {
+flex:0 0 auto; display:flex; gap:16px; align-items:center; padding:6px 16px;
+background:var(--panel); border-top:1px solid var(--line);
+font-family:var(--mono); font-size:10.5px; color:var(--dim); overflow:hidden; white-space:nowrap;
+}
+footer .dot { color:var(--magenta); }
+#overlay {
+position:absolute; inset:0; z-index:10; display:flex; align-items:center; justify-content:center;
+background:radial-gradient(1200px 700px at 70% 20%, #101a2c 0%, var(--ink) 60%);
+padding:20px; overflow:auto;
+}
+#overlay.hidden { display:none; }
+.card {
+width:min(680px,100%); background:var(--panel); border:1px solid var(--line);
+border-radius:14px; padding:26px 28px; box-shadow:0 20px 60px rgba(0,0,0,.5);
+}
+.card h2 { font-size:17px; margin-bottom:6px; }
+.card h2 .pulse { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--cyan); margin-right:9px; animation:pulse 1.1s ease-in-out infinite; }
+@keyframes pulse { 0%,100%{opacity:1; transform:scale(1);} 50%{opacity:.35; transform:scale(.7);} }
+.card p { color:var(--dim); font-size:13px; margin-bottom:12px; }
+.card pre {
+background:var(--ink); border:1px solid var(--line); border-radius:9px;
+padding:14px; font:11.5px/1.6 var(--mono); color:#b9e8ff;
+overflow:auto; max-height:260px; white-space:pre;
+}
+.card .err { color:var(--red); font-family:var(--mono); font-size:12px; margin-bottom:12px; word-break:break-word; }
+.card .row { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+.scan { height:3px; border-radius:2px; margin:14px 0 4px; overflow:hidden; background:var(--ink); position:relative; }
+.scan::after {
+content:''; position:absolute; top:0; bottom:0; width:35%;
+background:linear-gradient(90deg,transparent,var(--cyan),var(--magenta),transparent);
+animation:scan 1.3s linear infinite;
+}
+@keyframes scan { from{left:-35%;} to{left:100%;} }
+#consolePanel {
+position:fixed; left:0; right:0; bottom:0; z-index:60;
+height:min(44vh,360px); height:min(44dvh,360px);
+display:flex; flex-direction:column;
+background:rgba(8,10,16,.99);
+border-top:1px solid var(--line);
+box-shadow:0 -18px 50px rgba(0,0,0,.45);
+transform:translateY(105%);
+visibility:hidden;
+transition:transform .18s ease, visibility .18s ease;
+padding-bottom:env(safe-area-inset-bottom);
+}
+#consolePanel.open { transform:translateY(0); visibility:visible; }
+.console-bar {
+flex:0 0 auto; display:flex; align-items:center; gap:8px;
+padding:7px 10px; border-bottom:1px solid var(--line);
+background:var(--panel2);
+}
+.console-title { font-weight:700; font-size:12px; letter-spacing:.3px; }
+#consoleStatus { font:10.5px var(--mono); color:var(--dim); }
+#consoleOut {
+flex:1 1 auto; overflow:auto; padding:8px 10px;
+font:11px/1.5 var(--mono);
+background:var(--ink); color:var(--text);
+-webkit-overflow-scrolling:touch;
+}
+.console-line { white-space:pre-wrap; word-break:break-word; padding:1px 0; }
+.console-line.log { color:#cfd7ea; }
+.console-line.info { color:var(--cyan); }
+.console-line.warn { color:var(--amber); }
+.console-line.error { color:var(--red); font-weight:700; }
+.console-line.debug { color:var(--dim); }
+@media (max-width:760px) {
+.chips { display:none; }
+.brand small { display:none; }
+footer span.hint2 { display:none; }
+#consolePanel { height:min(52vh,320px); height:min(52dvh,320px); }
+}
+</style>
+</head>
+<body>
+<header>
+<div class="brand">
+<svg class="mark" viewBox="0 0 26 26" aria-hidden="true">
+<rect x="1.5" y="1.5" width="23" height="23" rx="6" fill="none" stroke="#35d0ff" stroke-width="1.6"/>
+<rect x="6" y="6" width="14" height="4" rx="1.5" fill="#ff4d9d"/>
+<rect x="6" y="13" width="8" height="7" rx="1.5" fill="#35d0ff" opacity=".85"/>
+<rect x="16.5" y="13" width="3.5" height="7" rx="1.5" fill="#ffb454"/>
+</svg>
+<div>
+<h1>Canvas<span>UI</span></h1>
+<small>C++20 · WASM · Autogen worker 1 · Canvas2D vector text · WebGL</small>
+</div>
+</div>
+<div class="chips">
+<span class="chip" id="chipState">state <b>boot</b></span>
+<span class="chip" id="chipWorkers">workers <b>–</b></span>
+<span class="chip" id="chipBackend">backend <b>–</b></span>
+<span class="chip" id="chipDpr">dpr <b>–</b></span>
+<span class="chip" id="chipFps">present <b>0/s</b></span>
+<span class="chip" id="chipFont">font <b>–</b></span>
+</div>
+<div class="spacer"></div>
+<div class="controls">
+<select id="backendSel" title="Presenter backend">
+<option value="webgl">WebGL present</option>
+<option value="2d">Canvas2D present</option>
+</select>
+<select id="qualitySel" title="Raster resolution budget">
+<option value="2600000">Quality: performance</option>
+<option value="5000000">Quality: balanced</option>
+<option value="9000000" selected>Quality: native (full DPR)</option>
+</select>
+<label class="btn filebtn" id="fontBtn" for="fontFile" title="Load a TTF/OTF into the C++ Font engine">Load font</label>
+<input type="file" id="fontFile" accept=".ttf,.otf,font/ttf,font/otf">
+<button class="btn" id="consoleBtn" title="Captured console" aria-expanded="false">
+<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+<path d="M2 3h12v10H2z"></path>
+<path d="M4.5 6l2 1.5-2 1.5M8.5 9.5h3"></path>
+</svg>
+Console
+<span id="consoleCount">0</span>
+</button>
+<button class="btn" id="reloadBtn" title="Reload the module">Reload</button>
+</div>
+</header>
+<main>
+<div id="stage"></div>
+<div id="fontBanner">
+<span>⚠️</span>
+<span>No TTF found – expected <b>MonospaceTypewriter.ttf</b> beside this page, or use <b>Load font</b>. Chrome still renders.</span>
+</div>
+<div id="overlay">
+<div class="card" id="overlayCard">
+<h2><span class="pulse"></span><span id="ovTitle">Booting CanvasUI…</span></h2>
+<p id="ovMsg">Compiling WASM, spawning Autogen workers, establishing the MessagePort mesh.</p>
+<div class="scan" id="ovScan"></div>
+<div id="ovError" style="display:none">
+<div class="err" id="ovErrText"></div>
+<p>Build the module, then reload. Expected output: <b>/system/canvasui/canvasui.wasm</b></p>
+<pre id="buildCmd">clang++ --target=wasm32-wasi -O2 -std=c++20 -pthread \
+-fno-exceptions -fno-rtti -matomics -mbulk-memory -mshared-memory \
+-I system/cpp/include \
+system/cpp/canvasui_main.cpp -o system/canvasui/canvasui.wasm \
+-Wl,--shared-memory -Wl,--import-memory -Wl,--allow-undefined \
+-Wl,--initial-memory=16777216 -Wl,--max-memory=268435456 \
+-Wl,--export=__stack_pointer -Wl,--export=__heap_base</pre>
+<p style="margin-top:10px">
+Server must send: <b>Cross-Origin-Opener-Policy: same-origin</b> and
+<b>Cross-Origin-Embedder-Policy: require-corp</b>. Text renders through Canvas2D's Font engine using
+<b>MonospaceTypewriter.ttf</b> served next to this page, or use Load font.
+</p>
+<div class="row">
+<button class="btn accent" id="copyCmd">Copy build command</button>
+<button class="btn" id="copyConsoleBtn">Copy console</button>
+<button class="btn" id="retryBtn">Retry</button>
+</div>
+</div>
+</div>
+</div>
+</main>
+<div id="consolePanel" aria-hidden="true">
+<div class="console-bar">
+<span class="console-title">Console</span>
+<span id="consoleStatus"></span>
+<div class="spacer"></div>
+<button class="btn accent" id="consoleCopy">Copy all</button>
+<button class="btn" id="consoleClear">Clear</button>
+<button class="btn" id="consoleClose">Close</button>
+</div>
+<div id="consoleOut"></div>
+</div>
+<footer>
+<span><span class="dot">•</span> drag titlebars to move</span>
+<span class="hint2">resize any edge / corner</span>
+<span class="hint2">Tab cycles focus · Enter/Space activates</span>
+<span class="hint2">drag inside a window to scroll · tap a field for the keyboard</span>
+</footer>
+<script>
+(function () {
+'use strict';
+function $(id) { return document.getElementById(id); }
+const panel = $('consolePanel');
+const out = $('consoleOut');
+const btn = $('consoleBtn');
+const count = $('consoleCount');
+const copyBtn = $('consoleCopy');
+const clearBtn = $('consoleClear');
+const closeBtn = $('consoleClose');
+const status = $('consoleStatus');
+const overlayCopy = $('copyConsoleBtn');
+if (!panel || !out || !window.__consoleBuffer) return;
+let open = false;
+let errCount = 0;
+let statusTimer = 0;
+function flashStatus(msg) {
+if (!status) return;
+status.textContent = msg;
+clearTimeout(statusTimer);
+statusTimer = setTimeout(function () { status.textContent = ''; }, 1800);
+}
+function makeLine(entry) {
+const div = document.createElement('div');
+div.className = 'console-line ' + (entry.level || 'log');
+div.textContent = '[' + entry.t + '] ' + (entry.source ? entry.source + ': ' : '') + entry.text;
+return div;
+}
+function updateCount() {
+if (count) count.textContent = String(window.__consoleBuffer.length);
+if (btn) btn.classList.toggle('console-error', errCount > 0);
+}
+function scrollIfNeeded(force) {
+const nearBottom = out.scrollTop + out.clientHeight >= out.scrollHeight - 48;
+if (force || nearBottom) out.scrollTop = out.scrollHeight;
+}
+function addLine(entry) {
+if (!entry) return;
+if (entry.level === 'error') errCount++;
+out.appendChild(makeLine(entry));
+while (out.children.length > 2000) out.removeChild(out.firstChild);
+updateCount();
+scrollIfNeeded(false);
+if (entry.level === 'error' && !open) openPanel();
+}
+function renderAll() {
+out.textContent = '';
+errCount = 0;
+for (let i = 0; i < window.__consoleBuffer.length; i++) {
+const e = window.__consoleBuffer[i];
+if (e.level === 'error') errCount++;
+out.appendChild(makeLine(e));
+}
+updateCount();
+out.scrollTop = out.scrollHeight;
+}
+function openPanel() {
+if (open) return;
+open = true;
+panel.classList.add('open');
+panel.setAttribute('aria-hidden', 'false');
+if (btn) btn.setAttribute('aria-expanded', 'true');
+out.scrollTop = out.scrollHeight;
+}
+function closePanel() {
+open = false;
+panel.classList.remove('open');
+panel.setAttribute('aria-hidden', 'true');
+if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+window.__openConsole = openPanel;
+window.__closeConsole = closePanel;
+async function copyText(text) {
+if (!text) return false;
+try {
+if (navigator.clipboard && navigator.clipboard.writeText) {
+await navigator.clipboard.writeText(text);
+return true;
+}
+} catch (err) {
+if (window.__consoleAdd) window.__consoleAdd('warn', ['navigator.clipboard.writeText failed, using fallback.', err], 'clipboard');
+}
+try {
+const ta = document.createElement('textarea');
+ta.value = text;
+ta.setAttribute('readonly', '');
+ta.contentEditable = 'true';
+ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:none;outline:none;opacity:0;pointer-events:none;';
+document.body.appendChild(ta);
+ta.focus(); ta.select();
+try { ta.setSelectionRange(0, text.length); } catch (e) {}
+const ok = document.execCommand('copy');
+ta.remove();
+return ok;
+} catch (err) {
+if (window.__consoleAdd) window.__consoleAdd('error', ['Clipboard fallback failed.', err], 'clipboard');
+return false;
+}
+}
+async function copyAll(triggerBtn) {
+try {
+let text = window.__consoleBuffer.map(function (e) {
+return '[' + e.t + '] ' + String(e.level || 'log').toUpperCase() +
+(e.source ? ' ' + e.source : '') + ' ' + e.text;
+}).join('\n');
+if (!text.trim()) { flashStatus('Console empty'); return; }
+if (text.length > 1000000) text = '...[truncated oldest entries]...\n' + text.slice(text.length - 1000000);
+flashStatus('Copying…');
+const ok = await copyText(text);
+flashStatus(ok ? 'Copied to clipboard' : 'Copy failed');
+if (triggerBtn && triggerBtn !== copyBtn) {
+const old = triggerBtn.textContent;
+triggerBtn.textContent = ok ? 'Copied' : 'Copy failed';
+setTimeout(function () { triggerBtn.textContent = old; }, 1200);
+}
+} catch (err) {
+flashStatus('Copy failed');
+if (window.__consoleAdd) window.__consoleAdd('error', ['copyAll failed', err], 'console-ui');
+}
+}
+window.__copyConsole = copyAll;
+if (btn) btn.addEventListener('click', function () { if (open) closePanel(); else openPanel(); });
+if (copyBtn) copyBtn.addEventListener('click', function () { copyAll(copyBtn); });
+if (overlayCopy) overlayCopy.addEventListener('click', function () { copyAll(overlayCopy); });
+if (clearBtn) {
+clearBtn.addEventListener('click', function () {
+window.__consoleBuffer.length = 0;
+errCount = 0;
+renderAll();
+if (window.__consoleAdd) window.__consoleAdd('info', ['Console cleared.'], 'system');
+});
+}
+if (closeBtn) closeBtn.addEventListener('click', closePanel);
+window.__consoleListeners.push(addLine);
+renderAll();
+if (window.__consoleAdd) window.__consoleAdd('info', ['Console capture ready.'], 'system');
+})();
+</script>
+<script src="/system/autogen/autogen.js"></script>
+<script type="module">
+import { CanvasUIHost } from './canvasui.js';
+const $ = (id) => document.getElementById(id);
+const chip = (id, text, cls) => {
+const el = $(id);
+el.innerHTML = el.innerHTML.replace(/<b>.*<\/b>/, `<b>${text}</b>`);
+el.className = 'chip' + (cls ? ' ' + cls : '');
+};
+const overlay = $('overlay');
+let host = null;
+let presents = 0;
+let fatal = false;
+function logToCapture(level, args, source) {
+if (window.__consoleAdd) window.__consoleAdd(level, args, source || 'app');
+}
+function showError(err) {
+if (fatal) return;
+fatal = true;
+logToCapture('error', [err && err.stack ? err.stack : err], 'boot');
+overlay.classList.remove('hidden');
+$('ovTitle').textContent = 'Module failed to start';
+$('ovMsg').textContent = 'The test bench is ready – it just needs the compiled WASM (and isolation headers).';
+$('ovScan').style.display = 'none';
+$('ovError').style.display = 'block';
+$('ovErrText').textContent = String(err && err.message || err);
+chip('chipState', 'error', 'err');
+document.querySelector('.pulse').style.background = 'var(--red)';
+if (window.__openConsole) window.__openConsole();
+}
+setInterval(() => {
+chip('chipFps', presents + '/s', presents > 0 ? 'ok' : '');
+presents = 0;
+}, 1000);
+async function boot() {
+try {
+logToCapture('info', ['Boot starting.'], 'boot');
+const runtime = new AutogenRuntime();
+host = new CanvasUIHost(runtime, $('stage'), {
+wasmUrl: './canvasui.wasm',
+fontUrl: './MonospaceTypewriter.ttf',
+backend: $('backendSel').value,
+pixelBudget: +$('qualitySel').value,
+onStatus: (s) => {
+chip('chipState', s, s === 'running' ? 'ok' : 'warn');
+logToCapture('info', ['status: ' + s], 'host');
+},
+onError: (e) => {
+logToCapture('error', [e], 'host');
+showError(e);
+},
+onPresent: () => { presents++; },
+onDpr: (dpr, w, h) => {
+chip('chipDpr', `${dpr}× (${Math.ceil(w * dpr)}×${Math.ceil(h * dpr)})`, dpr >= 2 ? 'ok' : 'warn');
+},
+onFont: (name) => {
+chip('chipFont', name, 'ok');
+$('fontBanner').classList.remove('show');
+$('fontBtn').classList.remove('pulse');
+logToCapture('info', ['Font loaded: ' + name], 'font');
+},
+onFontMissing: () => {
+chip('chipFont', 'none', 'warn');
+$('fontBanner').classList.add('show');
+$('fontBtn').classList.add('pulse');
+logToCapture('warn', ['No font found. Expected MonospaceTypewriter.ttf or use Load font.'], 'font');
+}
+});
+await host.start();
+overlay.classList.add('hidden');
+chip('chipWorkers', `${runtime.workers.size} (1D+2U)`, 'ok');
+chip('chipBackend', host.backend, 'ok');
+logToCapture('info', ['CanvasUI host started.'], 'boot');
+} catch (err) {
+showError(err);
+}
+}
+$('backendSel').addEventListener('change', async (e) => {
+if (!host || fatal) return;
+logToCapture('info', ['Switching backend: ' + e.target.value], 'ui');
+await host.setBackend(e.target.value);
+chip('chipBackend', host.backend, 'ok');
+});
+$('qualitySel').addEventListener('change', (e) => {
+if (host && !fatal) {
+logToCapture('info', ['Quality budget: ' + e.target.value], 'ui');
+host.setQuality(+e.target.value);
+}
+});
+$('fontFile').addEventListener('change', async (e) => {
+const file = e.target.files[0];
+if (!file || !host || fatal) return;
+logToCapture('info', ['Loading font file: ' + file.name + ' (' + file.size + ' bytes)'], 'font');
+const ok = await host.loadFontData(await file.arrayBuffer(), file.name);
+if (!ok) {
+chip('chipFont', 'parse failed', 'err');
+logToCapture('error', ['Font parse failed: ' + file.name], 'font');
+}
+e.target.value = '';
+});
+$('reloadBtn').addEventListener('click', () => location.reload());
+$('retryBtn').addEventListener('click', () => location.reload());
+$('copyCmd').addEventListener('click', async () => {
+try {
+await navigator.clipboard.writeText($('buildCmd').textContent);
+$('copyCmd').textContent = 'Copied – ';
+} catch (e) {
+$('copyCmd').textContent = 'Select + copy manually';
+}
+setTimeout(() => $('copyCmd').textContent = 'Copy build command', 1600);
+});
+boot();
+</script>
+</body>
+</html>

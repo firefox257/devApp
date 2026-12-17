@@ -1,0 +1,682 @@
+================================================================================
+AUTOGEN DEVELOPER DOCUMENTATION (PHASE 3 - HEAP-POINTER EXTENSION ABI)
+================================================================================
+OVERVIEW
+--------
+Autogen is a high-performance, multi-threaded WebAssembly (WASM) runtime
+designed for browser environments. It enables true shared-memory concurrency
+across Web Workers without routing application logic through the browser
+main/UI thread. It is engineered to support both 32-bit and 64-bit platforms
+by universally treating pointers as 64-bit integers (uint64_t / BigUint64).
+
+Key Features:
+- Single compiled WASM module with a shared `WebAssembly.Memory` (SharedArrayBuffer).
+- Full MessagePort mesh for direct, zero-copy worker-to-worker communication.
+- Zero-overhead direct function pointer dispatch (capturing lambdas supported).
+- True synchronous blocking calls using `Atomics.wait`/`notify` without deadlocks.
+- Global Shared Pointer Registration (`registerGlobal`).
+- C++20 `co_await` semantics via non-blocking `ag_await` and `ag_yield()`.
+- Heterogeneous multiple future awaiting via `ag_await_all`.
+- Stream-like logging (`msginfo`, `msgwarn`, `msgerr`).
+- Extensibility via HEAP POINTERS to caller-defined packed structs/classes/
+  arrays. NO JSON. NO string marshalling. NO auto-packing.
+- `ag_string`: a heap-backed C-string class for interop (use instead of std::string).
+- JS memory helpers: absolute (ptr+offset) and incremental (cursor) read/write
+  for int8/int16/int32/int64, uint8/uint16/uint32/uint64, float, double, char,
+  bool, and 64-bit void* pointers.
+
+================================================================================
+1. ENVIRONMENT & BUILD REQUIREMENTS
+================================================================================
+1.1 HTTP Security Headers (Mandatory)
+To enable `SharedArrayBuffer` and WASM atomics (especially on iOS Safari),
+your server MUST serve the application with these exact headers:
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+
+1.2 Toolchain & Compiler Flags
+Target C++20 with the YoWASM/Clang-LLVM toolchain. Required flags:
+  -O2 -std=c++20 -pthread -fno-exceptions -fno-rtti -matomics -mbulk-memory -mshared-memory
+
+1.3 C++ Threading Restrictions
+Autogen provides its own concurrency model. DO NOT use standard C++ threading:
+  [FORBIDDEN] std::thread, std::async, std::future, std::promise,
+              std::mutex, std::condition_variable, std::atomic.
+  [REQUIRED]  Use Autogen's `ag_async`, `ag_sync`, `ag_spinlock`, and `ag_await`.
+
+================================================================================
+2. ARCHITECTURE & WORKER MODEL
+================================================================================
+2.1 Configuring Worker Topology (Thread Counts)
+The number of workers is strictly defined at compile time using two macros.
+They MUST be placed at global scope in your main C++ entry file, BEFORE any
+other function definitions or logic. Counts are absolute; 0 means none.
+  // ./main.cpp
+  #include <autogen.hpp>
+  ag_dedicated_thread_count(1);
+  ag_undedicated_thread_count(2);
+  ag_export(my_function)
+  uint32_t my_function(int a, int b) { return a + b; }
+
+2.2 Worker ID Addressing Scheme
+| Worker Type   | ID Range        | IDs in the 1D/2U example | Purpose                    |
+|---------------|-----------------|--------------------------|----------------------------|
+| Main Autogen  | Always 0        | 0                        | Primary execution          |
+| Dedicated     | 1..D            | 1                        | Stable, pinned workloads   |
+| Undedicated   | D+1..D+U        | 2, 3                     | Round-robin async pool     |
+
+2.3 Shared Memory Rules
+ALL cross-worker / extension data MUST live in the shared WASM heap.
+  [VALID]   Pointers returned by `malloc`, `new`, or `cppmalloc`.
+  [INVALID] Worker stacks, TLS, normal WASM globals, .data/.bss/.rodata,
+            or instance-local static storage.
+`cppmalloc`, `cppfree`, `cpprealloc` are reserved for JAVASCRIPT usage.
+In C++ use `malloc`, `free`, `realloc`, `new`, `delete`, `new[]`, `delete[]`
+normally; they route to the shared AtomicMalloc allocator.
+*** cppfree MUST NOT be used on C++ CLASS objects from JS. ***
+It skips destructors. Export a delete function instead (Section 5.5).
+
+2.4 MessagePort Mesh
+A full-connect MessagePort mesh is established at init. Worker-to-worker
+calls bypass the browser main thread entirely.
+
+================================================================================
+3. JAVASCRIPT API REFERENCE
+================================================================================
+3.1 AutogenRuntime Class
+  const runtime = new AutogenRuntime();
+  await runtime.initialize('path/to/module.wasm');
+  const result = await runtime.callExport(0, 'my_function', 10, 20);
+  const future = runtime.wrapFuture(futurePtr);
+  const value  = await future.awaitResult('int32');
+  runtime.shutdown();
+
+3.2 AgFuture Class
+- `status`: 0 (pending), 1 (resolved), 2 (rejected).
+- `resultPtr`: 64-bit result pointer in shared memory.
+- `errorCode`: error code (0xDEADBEEF for system errors).
+- `awaitResult(type)`: waits, reads, and cleans up. Types:
+  'void'                          -> undefined
+  'int8','uint8','int16','uint16' -> Number (reads value cell, frees cell)
+  'int32','uint32'                -> Number (reads value cell, frees cell)
+  'int64','uint64'                -> BigInt (reads value cell, frees cell)
+  'float','double'                -> Number (reads value cell, frees cell)
+  'char'                          -> 1-char string; 'bool' -> boolean
+  'string' / 'cstring'            -> reads C-string at resultPtr, frees it
+  'ptr' / 'pointer'               -> raw 64-bit pointer, NOT freed (ownership
+                                     transfers to JS; delete via exported
+                                     delete fn, or cppfree for raw buffers)
+  The future struct itself is always freed.
+
+3.3 Shared Memory Helpers
+Available on the main thread (autogen.js) AND inside worker-local extension
+handlers (autogen_worker.js defines identical helpers in worker scope).
+
+[AgMem - absolute ptr + offset access]
+  AgMem.getInt8(mem, ptr, off)     AgMem.setInt8(mem, ptr, off, v)
+  AgMem.getUint8 / getUint16 / getUint32 / getUint64 (and setters)
+  AgMem.getInt16 / getInt32 / getInt64 (and setters; 64-bit uses BigInt)
+  AgMem.getFloat / getFloat32 / getDouble / getFloat64 (and setters)
+  AgMem.getChar / getBool / getPtr (and setters; Ptr maps to BigUint64->Number)
+  AgMem.get(type, mem, ptr, off)   AgMem.set(type, mem, ptr, off, v)
+  AgMem.readCString(mem, ptr)      AgMem.writeCString(mem, ptr, str)
+  AgMem.sizeOf(type)               AgMem.cstringByteLength(str)
+  (`mem` may be a WebAssembly.Memory or a SharedArrayBuffer.)
+
+[AgReader - incremental cursor from a base ptr]
+  const r = new AgReader(mem, ptr);
+  r.int8() r.uint8() r.int16() r.uint16() r.int32() r.uint32()
+  r.int64() r.uint64() r.float() r.double() r.char() r.bool() r.ptr()
+  r.cstring()   -> { ptr, text }  (reads uint64 ptr field, dereferences;
+                                   the extension owns and must free `ptr`)
+  r.bytes(n) r.skip(n) r.tell() r.seek(off) r.reset()
+  Each read auto-advances the offset by the type's size (packed layout).
+
+[AgWriter - incremental cursor writer]
+  const w = new AgWriter(mem, ptr);
+  w.int8(v) w.uint8(v) w.int16(v) w.uint16(v) w.int32(v) w.uint32(v)
+  w.int64(v) w.uint64(v) w.float(v) w.double(v) w.char(v) w.bool(v) w.ptr(v)
+  w.bytes(arr) w.skip(n) w.tell() w.seek(off) w.reset()
+  All setters return `this` for chaining.
+
+[Runtime convenience helpers - main thread, synchronous]
+  runtime.malloc(size)             -> ptr   (cppmalloc)
+  runtime.free(ptr)                -> void  (cppfree; POD/cstrings ONLY)
+  runtime.allocValue(type, value)  -> ptr   (alloc cell + write value)
+  runtime.allocCString(str)        -> ptr   (alloc + write + null term)
+  runtime.readCString(ptr)         -> string
+  runtime.reader(ptr) / runtime.writer(ptr)
+  await runtime.deleteObject(workerId, 'delete_MyType', ptr)
+
+[Worker-side equivalents - synchronous, in worker scope]
+  agMalloc(n)  agFree(p)  agAllocValue(type, v)  agAllocCString(s)
+  agReadCString(p)  agReader(ptr)  agWriter(ptr)
+
+================================================================================
+4. C++ API REFERENCE
+================================================================================
+4.1 Function Export
+  ag_export(my_function)
+  uint32_t my_function(int a, int b) { return a + b; }
+
+4.2 Asynchronous Execution (ag_async)
+Dispatches to the UNDEDICATED pool via thread-safe round-robin, skipping the
+current worker to prevent self-deadlock.
+  ag_export(dispatch_to_pool)
+  ag_future* dispatch_to_pool() {
+      ag_future* fut = ag_async(my_function, 10, 20);
+      int result = ag_await(int, fut);
+      ag_return result; // 30
+  }
+
+4.3 Targeted Asynchronous Execution (ag_async_on)
+  ag_future* fut = ag_async_on(1, my_function, 10, 20);
+  int result = ag_await(int, fut);
+
+4.4 Synchronous Execution (ag_sync)
+Blocking worker-to-worker call. Caller suspends via Atomics.wait; callee
+writes the shared ag_sync_req and calls Atomics.notify.
+  uint32_t result = ag_sync(1, my_function, 10, 20); // 30
+
+4.5 Global Shared State (registerGlobal)
+  class MyConfig { public: int value = 42; };
+  registerGlobal(MyConfig, globalConfig);
+  // init on worker 0, pointer broadcast to all workers; same address everywhere.
+
+4.6 Coroutines & Yielding (ag_yield & ag_await)
+*** CRITICAL: COROUTINE INFECTION ***
+Any function using ag_await / ag_yield MUST return ag_future* and use
+ag_return (or co_return).
+  ag_export(chain_async_tasks)
+  ag_future* chain_async_tasks() {
+      ag_future* f1 = ag_async(compute_step_1, 10);
+      int s1 = ag_await(int, f1);
+      ag_future* f2 = ag_async(compute_step_2, s1);
+      int s2 = ag_await(int, f2);
+      ag_return s2;
+  }
+
+4.7 Stream-like Logging
+  msginfo << "Value: " << 42 << ", str: " << myAgString;
+  msgwarn << "double: " << 3.14159;
+  msgerr  << "Error code: " << (int32_t)-1;
+
+4.8 Waiting on Multiple Futures (ag_await_all)
+  std::vector<ag_future*> futures;
+  futures.push_back(ag_async(add, 10, 20));
+  futures.push_back(ag_async(create_point, 3, 4));
+  auto results = ag_await_all(futures);
+  int   sum = results.get<int>(0);
+  Point pt  = results.get<Point>(1);
+
+4.9 ag_string (heap-backed C-string; use instead of std::string for interop)
+  ag_string s = "hello";
+  ag_string t(s.c_str(), 5);
+  s += " world";
+  const char* c = s.c_str();  uint64_t n = s.size();
+  uint64_t wirePtr = s.to_wire();  // OWNED heap C-string copy for a
+                                   // packed-struct pointer field
+  Layout: { char* data (8); uint64_t len (8); } (16 bytes, dense).
+  Helpers: ag_cstr_dup(s), ag_cstr_dup_n(s, len) -> heap C-string copies.
+
+4.10 Result ABI (uniform across ag_async / ag_sync / coroutines / extensions)
+- POINTER return types: result_ptr IS the object pointer. Ownership
+  transfers to the receiver; NOT auto-freed. The receiver deletes it
+  (exported delete fn) or frees it (cppfree for raw buffers/cstrings).
+- VALUE return types: result_ptr points to a heap cell holding the value.
+  The receiver reads/moves/destroys/frees the cell automatically.
+
+================================================================================
+5. EXTENSIBILITY & EXTERNAL CALLS (HEAP-POINTER ABI)
+================================================================================
+5.1 Execution Contexts
+- ag_ext::main   (0): handler runs on the Browser Main/UI Thread.
+  Use for DOM, WebGL, AudioContext, localStorage.
+- ag_ext::worker (1): handler runs locally in the calling Web Worker.
+  Use for fetch, IndexedDB, OffscreenCanvas, background processing.
+
+5.2 The Three Modes
+  ag_ext_async(RetType, ctx, "name", argsPtr)  -> ag_future* (non-blocking;
+                                                  ag_await it in a coroutine)
+  ag_ext_sync (RetType, ctx, "name", argsPtr)  -> RetType (Atomics.wait block)
+  ag_ext_fire (        ctx, "name", argsPtr)   -> void (one-way)
+  argsPtr may be omitted / nullptr for no arguments.
+
+5.3 Argument Contract - YOU Define the Layout
+There is NO serialization and NO auto-packing. You define your own
+__attribute__((packed)) struct / class / array, heap-allocate it, and pass
+ONLY the pointer. The library forwards that pointer untouched.
+
+  struct __attribute__((packed)) GreetArgs {
+      uint64_t name;   // pointer to a heap C-string (ag_string::to_wire())
+      int32_t  times;
+  };
+  GreetArgs* a = new GreetArgs{ name.to_wire(), 3 };
+  ag_future* f = ag_ext_async<void>(ag_ext::main, "greet", a);
+
+Because the struct is packed, fields are dense and in declaration order, so
+the JS cursor reads them sequentially with matching primitive sizes:
+| C++ field type              | Wire size | JS cursor read |
+|-----------------------------|-----------|----------------|
+| int8_t / uint8_t / char     | 1         | int8/uint8/char|
+| bool (store as uint8_t)     | 1         | bool           |
+| int16_t / uint16_t          | 2         | int16/uint16   |
+| int32_t / uint32_t / float  | 4         | int32/uint32/float |
+| int64_t / uint64_t / double | 8         | int64/uint64/double |
+| any pointer (void*, T*)     | 8         | ptr            |
+
+Store strings as a uint64 pointer to a heap C-string copy
+(ag_string::to_wire() / ag_cstr_dup), never inline std::string.
+
+5.4 Ownership & Cleanup (EXTENSION RESPONSIBILITY)
+- The library NEVER frees args.
+- DELIVERED  -> the EXTENSION owns cleanup: free any heap C-string copies and
+  nested allocations you own, then destroy the args block:
+  * plain packed POD struct -> cppfree (runtime.free / agFree)
+  * C++ CLASS object        -> its exported delete function.
+  *** NEVER cppfree A CLASS. ***
+- NOT DELIVERED (rejected future / sync error / no handler registered) ->
+  the CALLER retains ownership and must free the block itself.
+- Pointer fields other than owned string copies are BORROWED unless your
+  contract explicitly transfers ownership. Do not free borrowed pointers.
+
+5.5 REQUIRED C++ Create / Delete Exports
+For any class/struct crossing the boundary you MUST export a delete function
+so JS can destroy it properly (destructors run). When JS needs to construct
+the object, export a create function that returns the pointer. Same pattern
+works for arrays (new[]/delete[]). Use ag_export directly:
+
+  struct __attribute__((packed)) ImageData { uint32_t w, h; uint64_t pixels; };
+  
+  ag_export(create_ImageData)
+  ImageData* create_ImageData(uint32_t w, uint32_t h) {
+      ImageData* p = new ImageData();
+      p->w = w; p->h = h;
+      p->pixels = (uint64_t)(uintptr_t)malloc(w * h * 4);
+      return p;
+  }
+  ag_export(delete_ImageData)
+  void delete_ImageData(ImageData* p) {
+      if (p) { free((void*)(uintptr_t)p->pixels); delete p; }
+  }
+
+  // Array example:
+  ag_export(create_Points)  Point* create_Points(uint32_t n) { return new Point[n](); }
+  ag_export(delete_Points)  void   delete_Points(Point* p)   { delete[] p; }
+
+JS usage:
+  const ptr = await runtime.callExport(workerId, 'create_ImageData', 64, 64);
+  // ... fill via AgWriter ...
+  await runtime.deleteObject(workerId, 'delete_ImageData', ptr);
+
+5.6 JavaScript Handler Contract
+  [MAIN THREAD]  (callerWorkerId, argsPtr) => { ... }
+  [WORKER-LOCAL] (argsPtr) => { ... }
+  (Worker handlers also see workerId, sharedMemory, wasmInstance, and all
+   Ag* helpers in scope.)
+
+1. Read fields from argsPtr with AgReader / AgMem.
+2. Do the work (sync or async; async handlers may return a Promise).
+3. CLEAN UP: free owned allocations, then the args block (cppfree for
+   POD, exported delete fn for a class).
+4. Return a result:
+   - undefined / null / 0 -> void (result_ptr = 0).
+   - a NUMBER is ALWAYS a heap pointer:
+     * value result  -> runtime.allocValue(type, v) / agAllocValue(type, v)
+       (allocates a cell, writes the value, returns its pointer)
+     * object result -> pointer from an exported create fn / cppmalloc;
+       ownership transfers to C++ (pointer results are NOT auto-freed).
+   - Throwing rejects the future/sync with 0xDEADBEEF.
+
+5.7 Comprehensive Examples
+EXAMPLE 1: Async Main-Thread Extension (string + int args)
+--------------------------------------------------------------------------------
+// C++
+struct __attribute__((packed)) GreetArgs { uint64_t name; int32_t times; };
+inline ag_future* greet_async(const ag_string& name, int32_t times) {
+    GreetArgs* a = new GreetArgs{ name.to_wire(), times };
+    return ag_ext_async<void>(ag_ext::main, "greet", a);
+}
+// Wire layout: { uint64 nameCStrPtr; int32 times; } (12 bytes, packed)
+
+// JS (main thread)
+runtime.registerMainExtension("greet", async (workerId, argsPtr) => {
+    const r = runtime.reader(argsPtr);
+    const name = r.cstring();   // { ptr, text }
+    const times = r.int32();
+    for (let i = 0; i < times; i++) console.log(`Hello ${name.text} from ${workerId}`);
+    // CLEANUP (extension responsibility):
+    runtime.free(name.ptr);     // owned C-string copy
+    runtime.free(argsPtr);      // packed POD args struct
+    // void result -> return nothing
+});
+--------------------------------------------------------------------------------
+EXAMPLE 2: Worker-Local Sync Extension Returning a Primitive
+--------------------------------------------------------------------------------
+// C++
+struct __attribute__((packed)) HashArgs { uint64_t data; };
+inline uint32_t hash_sync(const ag_string& data) {
+    HashArgs* a = new HashArgs{ data.to_wire() };
+    return ag_ext_sync<uint32_t>(ag_ext::worker, "hash_worker", a);
+}
+// JS (registered via runtime.registerWorkerExtension; runs in worker scope)
+runtime.registerWorkerExtension("hash_worker", (argsPtr) => {
+    const s = agReader(argsPtr).cstring();
+    let h = 0;
+    for (let i = 0; i < s.text.length; i++) h = (h * 31 + s.text.charCodeAt(i)) | 0;
+    agFree(s.ptr);                     // owned C-string copy
+    agFree(argsPtr);                   // args struct
+    return agAllocValue('int32', h);   // POINTER to a value cell
+});
+// C++ ag_ext_sync<uint32_t> reads the cell, moves the value, frees the cell.
+--------------------------------------------------------------------------------
+EXAMPLE 3: Returning a Class Pointer (ownership transfers to C++)
+--------------------------------------------------------------------------------
+// C++ (ImageData + create_ImageData + delete_ImageData from 5.5)
+struct __attribute__((packed)) MakeImageArgs { uint32_t w; uint32_t h; };
+inline ag_future* make_image_async(uint32_t w, uint32_t h) {
+    MakeImageArgs* a = new MakeImageArgs{ w, h };
+    return ag_ext_async<ImageData*>(ag_ext::main, "make_image", a);
+}
+// Usage:
+//   ImageData* img = ag_await(ImageData*, make_image_async(64, 64));
+//   ... use img ...
+//   delete_ImageData(img);   // pointer result is NOT auto-freed
+
+// JS (main thread)
+runtime.registerMainExtension("make_image", async (workerId, argsPtr) => {
+    const r = runtime.reader(argsPtr);
+    const w = r.uint32(); const h = r.uint32();
+    runtime.free(argsPtr);   // args struct (POD)
+    const ptr = await runtime.callExport(workerId, 'create_ImageData', w, h);
+    return ptr;              // raw object pointer
+});
+--------------------------------------------------------------------------------
+EXAMPLE 4: Fire-and-Forget (analytics/logging)
+--------------------------------------------------------------------------------
+// C++
+struct __attribute__((packed)) TrackArgs { uint64_t event; uint32_t value; };
+inline void track(const ag_string& event, uint32_t value) {
+    TrackArgs* a = new TrackArgs{ event.to_wire(), value };
+    ag_ext_fire(ag_ext::main, "track", a);
+}
+// JS
+runtime.registerMainExtension("track", (workerId, argsPtr) => {
+    const r = runtime.reader(argsPtr);
+    const ev = r.cstring(); const v = r.uint32();
+    console.log(`[Analytics] worker ${workerId}: ${ev.text} = ${v}`);
+    runtime.free(ev.ptr);
+    runtime.free(argsPtr);
+});
+--------------------------------------------------------------------------------
+EXAMPLE 5: Borrowed Struct Pointer + Absolute Offsets
+--------------------------------------------------------------------------------
+// C++ passes an existing packed struct pointer (BORROWED, not freed by ext)
+struct __attribute__((packed)) InspectArgs { uint64_t obj; };
+inline ag_future* inspect_async(MyPacked* obj) {
+    InspectArgs* a = new InspectArgs{ (uint64_t)(uintptr_t)obj };
+    return ag_ext_async<void>(ag_ext::worker, "inspect", a);
+}
+// JS
+runtime.registerWorkerExtension("inspect", (argsPtr) => {
+    const objPtr = agReader(argsPtr).ptr();      // borrowed pointer field
+    const a = AgMem.getInt32(sharedMemory, objPtr, 0);
+    const b = AgMem.getDouble(sharedMemory, objPtr, 4);
+    console.log(a, b);
+    agFree(argsPtr);                             // free ONLY the args struct
+    // do NOT free objPtr (borrowed)
+});
+--------------------------------------------------------------------------------
+
+5.8 Memory Management Rules for Extensions (SUMMARY)
+1. Caller defines a packed struct/class/array, heap-allocates it, passes the
+   pointer. No JSON, no auto-packing.
+2. The EXTENSION frees args once delivered: owned C-string copies first,
+   then the block (cppfree for POD; exported delete fn for a class).
+3. The library NEVER frees args. On non-delivery the caller keeps ownership.
+4. Handler returns a heap POINTER (number) or 0/undefined for void.
+   Primitives: allocValue/agAllocValue. Objects: exported create fn.
+5. Pointer results transfer ownership to C++ (not auto-freed). Value-cell
+   results are read+moved+destroyed+freed by C++ automatically.
+6. Register handlers BEFORE calling them.
+
+================================================================================
+6. RUNTIME LIFECYCLE
+================================================================================
+1. UNINITIALIZED
+2. CONFIGURING          (Fetching WASM)
+3. INITIALIZING_WASM    (Compiling module)
+4. CREATING_WORKERS     (Spawning workers from thread count macros)
+5. ESTABLISHING_MESSAGEPORT_MESH
+6. INITIALIZING_RUNTIME (Globals, allocators, sync pools)
+7. READY / RUNNING      (Accepting application work)
+8. SHUTDOWN / FAILED    (Terminal states)
+
+================================================================================
+7. BEST PRACTICES & SAFETY RULES
+================================================================================
+1. Pointer Validity: NEVER pass stack or instance-local pointers between
+   workers or to extensions. Always heap-allocate shared data.
+2. Pack extension structs with __attribute__((packed)). Match JS cursor
+   reads to your field order and sizes exactly. Note that pointers are 8 bytes.
+3. The extension owns args cleanup once delivered. Export delete functions
+   for classes; NEVER cppfree a class object from JS.
+4. cppfree is for raw buffers / POD / C-strings ONLY.
+5. Memory Growth: helpers refresh DataView/TypedArray views automatically
+   when the buffer changes. Logical addresses remain valid.
+6. Error Handling: check future status; system errors set errorCode
+   0xDEADBEEF and status 2.
+7. No Dynamic Workers: counts are FIXED at init; busy pools queue work.
+8. Coroutine Infection: ag_await/ag_yield require ag_future* + ag_return.
+
+================================================================================
+8. BROWSER-SIDE JAVASCRIPT DEVELOPMENT GUIDE
+================================================================================
+8.1 HTML Page Setup & Security Headers
+Server MUST send COOP/COEP. Examples:
+# Node.js (Express)
+app.use((req, res, next) => {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+    next();
+});
+# Nginx
+add_header Cross-Origin-Opener-Policy "same-origin";
+add_header Cross-Origin-Embedder-Policy "require-corp";
+
+Minimal HTML:
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Autogen App</title></head>
+<body>
+  <div id="status">Loading...</div>
+  <script src="/githubProjects/autogen/autogen.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
+
+8.2 Runtime Initialization
+async function initializeAutogen() {
+    const statusDiv = document.getElementById('status');
+    if (!crossOriginIsolated) {
+        statusDiv.textContent = 'ERROR: Missing COOP/COEP headers'; return null;
+    }
+    try {
+        const runtime = new AutogenRuntime();
+        await runtime.initialize('./my_module.wasm');
+        statusDiv.textContent = 'Runtime ready!'; return runtime;
+    } catch (err) {
+        statusDiv.textContent = 'Initialization failed';
+        console.error('Autogen init error:', err); return null;
+    }
+}
+
+8.3 Calling C++ Functions
+const result = await runtime.callExport(0, 'add_numbers', 10, 20); // 30
+const result1 = await runtime.callExport(1, 'dedicated_task', 42);
+
+8.4 Working with Futures
+const futurePtr = await runtime.callExport(0, 'compute_async', 100000);
+const value = await runtime.wrapFuture(futurePtr).awaitResult('uint32');
+
+// Pointer result (ownership transfers to JS):
+const ptr = await runtime.wrapFuture(futPtr).awaitResult('ptr');
+// ... use ptr ...
+await runtime.deleteObject(0, 'delete_MyType', ptr);  // class object
+// or runtime.free(ptr) for a raw buffer / C-string.
+
+8.5 Shared Memory from JavaScript
+// Incremental cursor style:
+const p = runtime.malloc(16);
+const w = runtime.writer(p);
+w.uint32(12345).int32(-99).float(3.14).double(2.71828);
+const r = runtime.reader(p);
+console.log(r.uint32(), r.int32(), r.float(), r.double());
+runtime.free(p);
+
+// Absolute ptr + offset style:
+AgMem.setUint32(runtime.sharedMemory, p, 0, 42);
+const x = AgMem.getUint32(runtime.sharedMemory, p, 0);
+
+// Strings:
+const sp = runtime.allocCString("Hello from JavaScript!");
+console.log(runtime.readCString(sp));
+runtime.free(sp);
+
+// Typed arrays for bulk data:
+const arrPtr = runtime.malloc(400); // 100 uint32s
+const arr = new Uint32Array(runtime.sharedMemory.buffer, arrPtr, 100);
+for (let i = 0; i < 100; i++) arr[i] = i * 10;
+await runtime.callExport(0, 'process_array', arrPtr, 100);
+runtime.free(arrPtr);
+
+8.6 Registering Extensions
+See Section 5. Handlers receive argsPtr (plus callerWorkerId on main), read
+with AgReader/AgMem, free the args themselves, and return a heap pointer
+(or nothing for void).
+runtime.registerMainExtension('get_dom_width', (workerId, argsPtr) => {
+    const id = runtime.reader(argsPtr).cstring();
+    const elem = document.getElementById(id.text);
+    const width = elem ? elem.offsetWidth : 0;
+    runtime.free(id.ptr); runtime.free(argsPtr);
+    return runtime.allocValue('int32', width);
+});
+runtime.registerWorkerExtension('double_it', (argsPtr) => {
+    const v = agReader(argsPtr).int32();
+    agFree(argsPtr);
+    return agAllocValue('int32', v * 2);
+});
+
+8.7 Error Handling
+try { await runtime.initialize('./module.wasm'); }
+catch (err) { console.error('Init failed:', err); }
+try { await runtime.callExport(0, 'risky_function'); }
+catch (err) { console.error('Call failed:', err.message); }
+try { await runtime.wrapFuture(futPtr).awaitResult('uint32'); }
+catch (err) { console.error('Future failed:', err.message); }
+// Throwing inside an extension handler rejects the C++ future/sync
+// with 0xDEADBEEF. Remember: if you throw AFTER partial cleanup, do not
+// double-free; if you throw BEFORE cleanup, the args block leaks unless
+// you free it in a catch/finally inside your handler.
+
+================================================================================
+9. COMPLETE END-TO-END EXAMPLE WORKFLOW
+================================================================================
+[C++ SIDE: main.cpp]
+--------------------------------------------------------------------------------
+#include <autogen.hpp>
+
+// STEP 1: Topology (1 Dedicated, 2 Undedicated)
+ag_dedicated_thread_count(1);
+ag_undedicated_thread_count(2);
+
+// STEP 2: Shared global
+class AppState { public: int score = 0; };
+registerGlobal(AppState, appState);
+
+// STEP 3: Worker functions
+ag_export(add_numbers)
+uint32_t add_numbers(int a, int b) { return a + b; }
+
+ag_export(update_score_async)
+ag_future* update_score_async(int points) {
+    ag_future* fut = ag_async([](int pts) {
+        if (appState) appState->score += pts;
+    }, points);
+    ag_await(void, fut);
+    ag_return appState ? appState->score : 0;
+}
+
+ag_export(get_score_sync)
+uint32_t get_score_sync() {
+    return ag_sync(1, []() { return appState ? appState->score : 0; });
+}
+
+// STEP 4: Extension types + create/delete exports
+struct __attribute__((packed)) Pixel { uint32_t rgba; };
+ag_export(create_Pixel) Pixel* create_Pixel() { return new Pixel(); }
+ag_export(delete_Pixel) void delete_Pixel(Pixel* p) { delete p; }
+
+struct __attribute__((packed)) MakePixelArgs { uint32_t rgba; };
+ag_export(make_pixel_async)
+ag_future* make_pixel_async(uint32_t rgba) {
+    MakePixelArgs* a = new MakePixelArgs{ rgba };
+    return ag_ext_async<Pixel*>(ag_ext::main, "make_pixel", a);
+}
+--------------------------------------------------------------------------------
+[JAVASCRIPT SIDE: app.js]
+--------------------------------------------------------------------------------
+async function startApp() {
+    const runtime = new AutogenRuntime();
+    await runtime.initialize('./main.wasm');
+    console.log('Runtime initialized with', runtime.workers.size, 'workers');
+
+    // Extension: reads packed args, cleans up, returns an object pointer.
+    runtime.registerMainExtension("make_pixel", async (workerId, argsPtr) => {
+        const rgba = runtime.reader(argsPtr).uint32();
+        runtime.free(argsPtr);   // POD args struct (extension responsibility)
+        const ptr = await runtime.callExport(workerId, 'create_Pixel');
+        runtime.writer(ptr).uint32(rgba);
+        return ptr;              // object pointer -> C++ owns it
+    });
+
+    // Direct call
+    const sum = await runtime.callExport(0, 'add_numbers', 10, 20);
+    console.log('10 + 20 =', sum); // 30
+
+    // Async coroutine + future
+    const futPtr = await runtime.callExport(0, 'update_score_async', 50);
+    const score = await runtime.wrapFuture(futPtr).awaitResult('uint32');
+    console.log('New score:', score); // 50
+
+    // Sync call to dedicated worker
+    const s = await runtime.callExport(0, 'get_score_sync');
+    console.log('Score from worker 1:', s); // 50
+
+    // Extension returning a class pointer
+    const pFut = await runtime.callExport(0, 'make_pixel_async', 0xFF00FFFF);
+    const pixelPtr = await runtime.wrapFuture(pFut).awaitResult('ptr');
+    console.log('rgba =', AgMem.getUint32(runtime.sharedMemory, pixelPtr, 0));
+    await runtime.deleteObject(0, 'delete_Pixel', pixelPtr); // proper delete
+
+    runtime.shutdown();
+    console.log('Runtime shutdown complete');
+}
+startApp().catch(err => console.error('App failed:', err));
+--------------------------------------------------------------------------------
+[HTML SIDE: index.html]
+--------------------------------------------------------------------------------
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Autogen Complete Example</title></head>
+<body>
+  <h1>Autogen Demo</h1>
+  <div id="output"></div>
+  <script src="/githubProjects/autogen/autogen.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
+--------------------------------------------------------------------------------
+================================================================================
+END OF DOCUMENTATION
+================================================================================

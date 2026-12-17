@@ -1,0 +1,535 @@
+==================================================
+CANVASUI — C++ UI SYSTEM / WINDOWING ARCHITECTURE SPECIFICATION (v2)
+==================================================
+Target file: ./canvasUiRequirements.txt
+Runtime:     Autogen (shared-memory WASM, Web Workers)
+Renderer:    Canvas2D software rasterizer (canvas2d.hpp) -> WebGL present
+             (Canvas2D putImageData fallback)
+Language:    C++20, -fno-exceptions -fno-rtti -pthread -matomics -mbulk-memory
+             -mshared-memory (per Autogen build requirements)
+
+==================================================
+1. SCOPE & RUNTIME CONTEXT
+==================================================
+- Retained-mode UI toolkit. A persistent component tree lives in the shared
+  WASM heap; every frame we update -> layout (if dirty) -> draw -> present.
+- ALL UI logic (tree, layout, hit-testing, event dispatch, state) runs in C++
+  on a dedicated Autogen worker. The browser main thread is a thin shell:
+  input capture, WebGL presentation, and DOM services (clipboard, IME,
+  cursor, navigation) exposed through ag_ext extensions.
+- Rendering uses the existing Canvas2D library. One Canvas2D instance per
+  worker (single-threaded per context rule). The RGBA buffer is presented
+  via WebGL texture upload; a 2D putImageData path is the fallback.
+- Mandatory server headers (already required by Autogen):
+    Cross-Origin-Opener-Policy: same-origin
+    Cross-Origin-Embedder-Policy: require-corp
+- Forbidden (Autogen rules): std::thread / std::async / std::future /
+  std::mutex / std::condition_variable / std::atomic.
+  Use ag_async / ag_sync / ag_spinlock / ag_await instead.
+- No RTTI: no dynamic_cast. Type identity uses virtual type tags (Section 10).
+- No exceptions: all failure paths return status codes; log via msgerr.
+
+==================================================
+2. OBJECT MODEL & COORDINATE SPACES
+==================================================
+Application (singleton, registerGlobal)
+ └── Window (0..N, z-ordered by the Window Manager)
+      ├── TopBar          (system decoration strip; a Container)
+      ├── ResizeGrips     (8 invisible hit zones, owned by Window)
+      └── Frame           (top-most CONTENT container; root of the UI tree)
+           └── Component tree (containers + leaf components)
+
+- Application: owns windows, focus manager, pointer capture, hover tracking,
+  drag-drop manager, theme registry, event router, frame clock.
+- Window: system decorations + client area. Movable/resizable/minimizable/
+  maximizable/modal flags. The Frame fills the client rect (window rect
+  minus TopBar and borders) and re-layouts on window resize.
+- TopBar: NOT hardcoded. It is a generic Container reserved for system-level
+  functions. Default children: icon (Image), title (Label), system buttons
+  (minimize / maximize-restore / close). Developers may add/remove any
+  components (custom buttons, menus, status text). The TopBar area not
+  covered by interactive children is the window drag-to-move region;
+  double-click on it toggles maximize (if allowed).
+- Frame: the top-most container for application content. Clips all children
+  to its bounds. All component positioning (relative or absolute) is
+  contained within the Frame.
+
+Coordinate spaces (events and layout always state which space they use):
+  screen  = canvas pixels (logical px; physical = logical * devicePixelRatio)
+  window  = screen - window.origin
+  frame   = window - frame.origin (TopBar height, borders)
+  local   = parent-relative; each component draws in its own local space
+Pointer events report LOCAL coordinates relative to the target component,
+plus screen coordinates for cross-component logic (drags, tooltips).
+
+==================================================
+3. COMPONENT LIFECYCLE & CORE METHODS
+==================================================
+Every component implements (virtual where overridable):
+- initialize():            allocate resources, register with theme, build
+                           default children. Called once after construction
+                           and attachment.
+- update(deltaTime):       per-frame state logic (animations, caret blink,
+                           momentum scroll, hover transitions).
+- destroy():               release resources, detach listeners, destroy
+                           children recursively. Parent owns children.
+- draw(Canvas2D& ctx):     virtual rendering. ctx is already translated so
+                           (0,0) is the component's top-left and clipped to
+                           its visible rect. Override for custom visuals.
+- measure(availW, availH, outW, outH):  virtual intrinsic sizing pass.
+- arrange(x, y, w, h):     virtual final placement pass (sets local rect).
+- hitTest(lx, ly):         virtual; default = bounds + flags; Canvas/Image
+                           may override with alpha-threshold sampling.
+- onEvent(Event& e):       virtual event handler (Section 9).
+Optional hooks: onAttached / onDetached / onFocus / onBlur / onThemeChanged.
+
+Lifecycle order: construct (heap) -> attach -> initialize -> [update/measure/
+arrange/draw]* -> destroy -> detach -> delete. Never draw before initialize.
+
+==================================================
+4. PROPERTIES & BOUNDING BOX
+==================================================
+- Position & dimensions: x, y (local, relative to parent), width, height;
+  minWidth / minHeight / maxWidth / maxHeight constraints.
+- Positioning mode:
+    Relative — placement decided by the parent's layout (Section 6).
+    Absolute — explicit x/y inside the parent (Frame or any container),
+               with optional anchors (left/right/top/bottom offsets) so
+               absolute children still respond to parent resize.
+- Layering: zIndex governs draw order AND reverse hit-test order among
+  siblings. Stable sort: equal zIndex keeps insertion order.
+- Visibility & interaction flags: visible, enabled, interactive
+  (hit-testable), focusable. visible=false skips draw AND hit-test AND
+  layout space (unless keepSpace=true). enabled=false greys out (theme)
+  and blocks input events but still draws.
+- Display characteristics: layoutMode (Section 6), padding, margin, gap,
+  alignment, opacity (maps to ctx.global_alpha), clipChildren, overflow.
+- Style: pointer/index into the Theme (state-resolved: normal / hover /
+  pressed / focused / disabled).
+- Every property setter that affects geometry marks layoutDirty; every
+  setter that affects pixels marks renderDirty (damage rect = old ∪ new
+  bounds). Dirty flags propagate up to the Frame/Window.
+
+==================================================
+5. HIERARCHY & RENDERING PIPELINE
+==================================================
+- Parent-child tree: addChild / removeChild / insertChild(index) /
+  bringToFront / sendToBack. Single parent; no cycles (checked on attach).
+- Ownership: parent deletes children in destroy(). All components are
+  heap-allocated with new (shared AtomicMalloc heap). NEVER pass stack
+  component pointers across workers.
+- Render flow (top-down recursive, from Application):
+    for window in z-order (bottom -> top):
+      draw window background/border -> TopBar -> Frame
+    draw(component):
+      if !visible or fully clipped: return
+      ctx.save()
+      ctx.translate(component.x, component.y)
+      intersect clip rect (ClipPath, UserSpaceOnUse; the Canvas2D clip
+        coverage cache makes repeated identical clips cheap)
+      ctx.global_alpha(component.opacity)
+      component.draw(ctx)            // virtual override point
+      for child in z-sorted children: draw(child)
+      ctx.restore()
+- Clipping: every container clips children to its content rect; ScrollView
+  additionally offsets children by scroll position. Clip rects intersect
+  down the tree (nested ClipPath chaining).
+- Damage tracking: components mark dirty rects (screen space). The Frame
+  accumulates them per frame; the presenter may upload only the damage
+  bounding box (Section 11). Full redraw is the correctness fallback.
+- Hit testing: depth-first, reverse z-order, top-most window first.
+  Transparent-region pass-through: if hitTest returns false (e.g. sampled
+  alpha < threshold, default 8/255), continue down the z-chain.
+
+==================================================
+6. LAYOUT SYSTEM
+==================================================
+Two-pass layout: measure (bottom-up desired sizes) -> arrange (top-down
+final rects). Runs only when layoutDirty. Containers implement:
+- Absolute:  children keep explicit x/y (+anchors). No auto-placement.
+- Stack:     vertical or horizontal; padding, gap; per-child alignment
+             (start / center / end / stretch) on the cross axis.
+- Grid:      rows/columns with track sizing (fixed px / auto / fraction);
+             children specify row, column, rowSpan, colSpan.
+- Dock:      children dock top/bottom/left/right; last child fills.
+- Flex:      main-axis grow/shrink/basis weights, wrap optional.
+Sizing per axis: Fixed(px) | Auto(content) | Fill(weight) | Percent(parent).
+- Dynamic adaptation: text components report measured size via
+  ctx.measure_text / text_box; images report intrinsic size; min/max
+  constraints clamp every pass. Aspect-ratio lock optional (images/canvas).
+- ScrollView is a container with a virtual content size; it arranges
+  children in content space and supports virtualization hooks
+  (visibleRange callback) for long lists.
+- Invalidation: size/position/padding/layout-mode changes -> layoutDirty;
+  window resize -> Frame re-measure/arrange; font load -> text relayout.
+
+==================================================
+7. WINDOWS & SYSTEM DECORATIONS
+==================================================
+Window properties: title, icon, x/y/w/h, min/max size, resizable, movable,
+minimizable, maximizable, closable, modal, alwaysOnTop, state
+(normal / minimized / maximized), borderless flag (hides TopBar+borders).
+Window Manager (inside Application):
+- z-order list; click raises + activates; only one active window receives
+  keyboard focus; modal windows block input to windows below them.
+- Activation emits WindowActivated / WindowDeactivated.
+- Close is a REQUEST: WindowCloseRequested event is cancellable
+  (preventDefault) so apps can prompt "save changes?".
+TopBar (system decoration strip):
+- Fixed height (theme token, default 32 logical px), full window width.
+- A Container: hosts title Label, icon Image, and system Buttons by
+  default; any component may be added (custom system functions).
+- Drag region = TopBar minus interactive children -> window move.
+- Double-click drag region -> maximize/restore toggle.
+- System buttons emit window events, not raw clicks, to the manager.
+Resize grips: 8 zones (4 edges + 4 corners, theme-configurable thickness)
+owned by the Window; they set the resize cursor via the JS extension and
+emit WindowResized during drag. Frame re-layouts live during resize.
+
+==================================================
+8. BASIC COMPONENT CATALOG
+==================================================
+All inherit Component; all are subclassable (Section 10). Minimum set:
+- Label        : text, TextStyle (anchor/baseline/weight/size), wrap, elide.
+- Button       : text/icon, states (hover/pressed/disabled), Click event,
+                 repeat-click while held (optional).
+- TextInput    : single-line editor; caret, selection, placeholder,
+                 password mask, maxLength; Input/Change events; IME.
+- TextArea     : multi-line editor; word wrap, line numbers optional,
+                 internal scroll; same editing engine as TextInput.
+- CheckBox     : checked / unchecked / indeterminate; Toggle event.
+- RadioButton  : exclusive selection within a RadioGroup container.
+- RadioGroup   : manages exclusivity; Change event with selected id.
+- Switch       : animated boolean toggle; Toggle event.
+- Slider       : min/max/step/value, horizontal/vertical, drag + keyboard;
+                 Input (live) / Change (committed).
+- ProgressBar  : value 0..1 or indeterminate marquee (update-driven).
+- Canvas       : drawing surface. Exposes an owned offscreen Canvas2D
+                 (w×h) OR a virtual onPaint(Canvas2D&) callback; blits via
+                 ctx.draw_pixels. Alpha-aware hitTest optional. Pointer
+                 events give local coords for freehand drawing.
+- Image        : Image loader (PNG/JPEG/GIF) or raw RGBA; ImageAlign /
+                 ImageFit (meet/slice/none), smoothing quality.
+- Panel        : plain Container with background/border/radius (theme).
+- ScrollView   : scrollbars (auto/always/never), wheel + drag + momentum,
+                 scroll anchoring; Scroll event.
+- ListView     : item source + item renderer callback, selection mode
+                 (none/single/multi), virtualization; Select event.
+- Select       : dropdown; popup layer above all frame content; Change.
+- Tabs         : tab strip + content pages; Select event.
+- MenuBar / Menu / MenuItem : keyboard navigation, submenus, separators,
+                 shortcuts; context menus open at pointer via Application
+                 popup layer.
+- Tooltip      : Application-managed popup; hover delay; any component can
+                 set tooltip text.
+- Separator    : h/v rule line.
+- Spacer       : flexible empty space (Fill sizing).
+- Dialog       : Window subclass with modal semantics + button row helper.
+Popup layer: Application renders popups (menus, dropdowns, tooltips) AFTER
+all windows so they are never clipped by a Frame.
+
+==================================================
+9. EVENT SYSTEM
+==================================================
+Event struct (shared-heap allocated by the router; never freed by handlers):
+  type, phase (Capture / Target / Bubble), target, currentTarget,
+  localX/localY, screenX/screenY, deltaX/deltaY, button, buttonsMask,
+  modifiers (Shift|Ctrl|Alt|Meta), keyCode, codePoint (UTF-8 char events),
+  pointerId, pointerType (mouse/touch/pen), pressure, clickCount,
+  keyRepeat, timestampMs, value payload (float/int/ptr for Change etc.),
+  handled flags.
+Methods: stopPropagation(), stopImmediatePropagation(), preventDefault().
+
+Required events (uint32_t type ranges; >= 0x1000 reserved for user events):
+POINTER (0x0100):
+  PointerDown, PointerUp, PointerMove, PointerEnter, PointerLeave,
+  PointerCancel, Click, DoubleClick, ContextMenu, Wheel.
+DRAG & DROP (0x0200):
+  DragStart, Drag, DragEnd, DragEnter, DragOver, DragLeave, Drop.
+KEYBOARD (0x0300):
+  KeyDown, KeyUp, Char (text input; UTF-8 codepoint).
+FOCUS (0x0400):
+  Focus, Blur (non-bubbling; delivered to the focus change pair).
+VALUE / STATE (0x0500):
+  Input (live edit), Change (committed), Toggle, Select, Scroll.
+WINDOW (0x0600):
+  WindowShown, WindowHidden, WindowResized, WindowMoved,
+  WindowCloseRequested (cancellable), WindowMinimized, WindowMaximized,
+  WindowRestored, WindowActivated, WindowDeactivated.
+COMPONENT (0x0700):
+  Added, Removed, SizeChanged, Shown, Hidden, ThemeChanged.
+CLIPBOARD / IME (0x0800):
+  Copy, Cut, Paste (payload = UTF-8 text ptr),
+  IMECompositionStart, IMECompositionUpdate, IMECompositionEnd.
+ANIMATION (0x0900):
+  AnimationStarted, AnimationEnded.
+
+Dispatch pipeline:
+1. JS packs raw input -> ui_push_event (Section 13) -> Application router.
+2. Pointer: hit-test top-most interactive component (alpha-aware). Build
+   path root->target. Capture phase (root->target, opt-in listeners),
+   Target phase, Bubble phase (target->root) unless stopPropagation.
+3. Enter/Leave: diff previous hovered chain vs new chain; non-bubbling.
+4. Pointer capture: while a pointer is down on a component (or explicit
+   setPointerCapture), all moves/ups route to it regardless of hit-test —
+   this is how drag operations and sliders work. Released on up/cancel.
+5. Click synthesis: down+up on same component within time/slop thresholds;
+   DoubleClick from clickCount. ContextMenu from right-click / long-press.
+6. Keyboard: routed to focusedComponent, bubbles up; Tab/Shift+Tab move
+   focus via focus manager (tabOrder); Enter/Space activate buttons;
+   arrows navigate groups (radio, menu, slider). preventDefault stops
+   default activation/navigation.
+7. Wheel: routed to hovered ScrollView ancestor (or hovered component).
+8. Default actions run AFTER bubbling if !preventDefault (e.g. Button
+   fires its command, TextInput inserts the Char).
+Handlers: virtual onEvent(Event&) + convenience virtuals (onClick,
+onPointerDown, onPointerMove, onPointerUp, onKeyDown, onChar, onChange...)
+whose base implementations invoke registered listeners:
+  addEventListener(type, std::function<void(Event&)>) -> listenerId
+  removeEventListener(listenerId)
+Custom events: user types >= 0x1000, dispatched via
+  component->dispatchEvent(type, payloadPtr) — same propagation rules.
+
+==================================================
+10. C++ INHERITANCE & EXTENSION MODEL
+==================================================
+- Everything overridable is virtual: draw, update, measure, arrange,
+  hitTest, onEvent + per-event hooks. Custom components = subclass +
+  override; custom windows = subclass Window (e.g. custom decorations).
+- No dynamic_cast (no RTTI). Type identity pattern:
+    #define UI_TYPE(T, BASE) \
+      static constexpr uint32_t kType = T; \
+      uint32_t componentType() const override { return kType; } \
+      bool isType(uint32_t t) const override { return t == kType || BASE::isType(t); }
+  Reserved ids: 0x0001 Component, 0x0002 Container, 0x0003 Window,
+  0x0004 TopBar, 0x0005 Frame, 0x0010..0x00FF built-ins, >= 0x0100 user.
+  Downcast only after isType() check, then static_cast.
+- Base class sketch:
+    class Component {
+    public:
+      virtual ~Component();
+      UI_TYPE(0x0001, ComponentRoot)          // root defines isType base
+      virtual void initialize();
+      virtual void update(float dt);
+      virtual void destroy();
+      virtual void draw(Canvas2D& ctx);
+      virtual void measure(float aw, float ah, float& ow, float& oh);
+      virtual void arrange(float x, float y, float w, float h);
+      virtual bool hitTest(float lx, float ly);
+      virtual void onEvent(Event& e);
+      void addEventListener(uint32_t type, std::function<void(Event&)> fn);
+      // geometry, flags, style, parent/children per Sections 4-6
+    };
+- Event subclassing: Event carries a void* userData for custom payloads;
+  custom components may define richer structs in the shared heap.
+- std::function / lambdas are allowed (Autogen supports capturing lambdas);
+  they must not capture stack references that outlive the frame.
+
+==================================================
+11. GRAPHICS BACKEND — WEBGL PRIMARY, CANVAS FALLBACK
+==================================================
+Pixel contract: Canvas2D buffer bytes are R,G,B,A (rgba() packs
+A<<24|B<<16|G<<8|R, little-endian), STRAIGHT (non-premultiplied) alpha.
+This matches both ImageData and gl.RGBA / gl.UNSIGNED_BYTE uploads.
+
+RenderBackend (JS side, chosen at host init):
+A) WebGLBackend (default):
+   - getContext('webgl', { alpha:true, premultipliedAlpha:false,
+     antialias:false, preserveDrawingBuffer:false })
+   - One RGBA texture sized to the canvas; one fullscreen quad shader.
+   - gl.pixelStorei(UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+     blendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA).
+   - Full frame: texImage2D on resize, texSubImage2D otherwise.
+   - Damage present: upload only rows spanning the damage bounding box
+     (texSubImage2D with full-width sub-rect), then draw quad.
+   - Cache the Uint8Array view; REFRESH all views when sharedMemory.buffer
+     changes (heap growth rule). Never allocate per-frame textures.
+B) Canvas2DBackend (fallback, per canvas2dDevDoc §13):
+   - Copy SAB pixels into a cached Uint8ClampedArray -> cached ImageData
+     -> putImageData(dirtyX, dirtyY, ...). Reallocate only on resize/growth.
+C) OffscreenCanvas option (phase 3): transferControlToOffscreen to a
+   presenter worker so texture upload leaves the main thread entirely.
+
+Double buffering: two full-size buffers in the shared heap (front/back).
+The UI worker draws into back; on completion it publishes
+{ptr, w, h, sequence, damageRects} and swaps. The presenter only uploads
+complete frames (sequence check) — no tearing across worker boundaries.
+
+DPI: ui_resize receives logical size + devicePixelRatio. Canvas backing
+store = logical * dpr; ctx.setTransform(dpr,0,0,dpr,0,0) so all UI logic
+stays in logical pixels. Snap 1px lines to device pixels in themes.
+
+==================================================
+12. WORKER TOPOLOGY & FRAME / DATA FLOW (AUTOGEN)
+==================================================
+Topology (global scope, main C++ entry, before any other code):
+    ag_dedicated_thread_count(1);    // worker 1 = UI thread
+    ag_undedicated_thread_count(2);  // pool: asset jobs, parallel tiles
+    registerGlobal(CanvasUIState, uiState);   // Application*, buffers, queues
+
+Thread ownership rules:
+- Worker 1 (UI): ONLY writer of the component tree, focus, window manager,
+  and the back buffer. No locks needed on the tree by construction.
+- Pool workers: never touch the tree. They receive immutable snapshots or
+  job structs (shared heap) — e.g. icon/thumbnail rendering, each with its
+  OWN Canvas2D instance, results memcpy'd into shared slots
+  (canvas2dDevDoc §14 pattern), fanned in with ag_await_all.
+- Main thread (JS): input pump + presenter + DOM extensions only.
+
+Frame loop (JS-driven pacing):
+  requestAnimationFrame(t):
+    runtime.callExport(1, 'ui_tick', t)      // coalesce: skip if previous
+                                             // tick future still pending
+  ui_tick (C++, worker 1):
+    drain input queue -> dispatch events
+    update(dt) tree-wide -> layout if dirty -> draw dirty windows into back
+    buffer -> ag_ext_fire(main, "canvasui_present", ptr, w, h, seq, dmgPtr,
+    dmgCount) -> swap buffers
+  If ui_tick awaits parallel render jobs it MUST be a coroutine:
+    ag_future* ui_tick(...) { ... ag_await(...); ag_return seq; }
+  (coroutine infection rule). Phase 1 keeps ui_tick synchronous.
+
+Input path:
+  JS event -> pack InputEvent (binary struct below) into cppmalloc'd shared
+  memory -> runtime.callExport(1, 'ui_push_event', ptr).
+  C++ copies into the router queue and free()s ptr immediately.
+  Optimization: coalesce PointerMove/Wheel per rAF in JS; ring-buffer
+  variant reserved for phase 3 if call overhead shows up in profiles.
+
+Async services from C++ (never block the UI worker):
+  ag_ext_async(..., main, "canvasui_clipboard_read")   + ag_await
+  ag_ext_async(..., main, "canvasui_decode_image", ...) + ag_await
+  ag_ext_fire(main, "canvasui_set_cursor", cursorId)
+  fetch_ext (worker context) for fonts/images per fetchDevDoc.
+
+==================================================
+13. JS <-> WASM CONTRACT (EXPORTS / IMPORTS / HOST)
+==================================================
+13.1 WASM EXPORTS (ag_export; all invoked on worker 1 unless noted)
+  ui_init(w, h, dpr) -> uint32            create Application + buffers
+  ui_shutdown() -> uint32                 destroy tree, free buffers
+  ui_resize(w, h, dpr) -> uint32          realloc buffers, relayout
+  ui_tick(timeMs) -> uint32 | ag_future*  one frame (Section 12)
+  ui_push_event(ptr) -> uint32            binary InputEvent (below)
+  ui_push_text_event(type, ptr, len)      UTF-8 payload (paste / IME)
+  ui_get_frame_buffer() -> ptr            pull-mode present (fallback)
+  ui_get_frame_width() / ui_get_frame_height() / ui_get_frame_seq()
+  ui_create_window(propsJsonPtr) -> id    optional JS-driven construction
+  ui_close_window(id) -> uint32
+  ui_set_theme(jsonPtr) -> uint32         theme tokens (colors/metrics)
+  ui_invoke(id, method, argsJsonPtr)      optional scripting bridge
+  (Autogen standard exports remain: cppmalloc/cppfree/cpprealloc — JS ONLY,
+   ag_* context/global/dispatch exports, get_dedicated_count, etc.)
+
+13.2 InputEvent binary layout (little-endian, 64 bytes, JS writes / C++ reads)
+  off 0  uint32 type          (raw input type enum)
+  off 4  uint32 windowHint    (0 = router decides via hit-test)
+  off 8  float  x, y          (logical canvas px)
+  off 16 float  dx, dy        (movement or wheel delta)
+  off 24 uint32 button        (0 left, 1 middle, 2 right)
+  off 28 uint32 buttonsMask
+  off 32 uint32 modifiers     (1 Shift | 2 Ctrl | 4 Alt | 8 Meta)
+  off 36 uint32 keyCode       (mapped from KeyboardEvent.code)
+  off 40 uint32 codePoint     (Char events)
+  off 44 uint32 pointerId
+  off 48 uint32 pointerType   (0 mouse, 1 touch, 2 pen)
+  off 52 float  pressure
+  off 56 uint32 clickCount
+  off 60 uint32 flags         (1 keyRepeat, 2 coalesced)
+
+13.3 IMPORTS (env) — unchanged Autogen surface:
+  memory, js_msginfo/js_msgwarn/js_msgerr, js_post_async_task, js_sync_call,
+  js_yield_coroutine, js_ext_call_async / _sync / _fire_and_forget,
+  js_report_test_result + wasi_snapshot_preview1 stubs.
+  CanvasUI adds NO new raw imports; all host services go through extensions:
+
+  MAIN-THREAD EXTENSIONS (runtime.registerMainExtension)
+    "canvasui_present"        (fire)  (workerId, ptr, w, h, seq, dmgPtr, n)
+    "canvasui_set_cursor"     (fire)  (workerId, cursorId)
+    "canvasui_clipboard_write"(fire)  (workerId, text)
+    "canvasui_clipboard_read" (async) -> shared ptr to UTF-8 (C++ frees)
+    "canvasui_ime_focus"      (fire)  (workerId, x, y, caretH)  hidden input
+    "canvasui_decode_image"   (async) fetch + createImageBitmap ->
+                                      {ptr,w,h} RGBA in shared memory
+    "canvasui_set_title"      (fire)  (workerId, text)   document.title
+    "canvasui_open_url"       (fire)  (workerId, url)
+  WORKER-LOCAL EXTENSIONS (runtime.registerWorkerExtension)
+    reuse fetch_ext ("fetch_from_main" pattern) for font/asset bytes;
+    "canvasui_now" -> performance.now() if sub-ms timing needed.
+
+13.4 HOST MODULE  /system/canvasui/canvasui.js
+  import './autogen.js' (or script tag); export class CanvasUIHost:
+    async init(runtime, canvasEl, { backend:'webgl'|'2d' })
+      - verify crossOriginIsolated; runtime.initialize('canvasui.wasm')
+      - register all extensions above; pick RenderBackend
+      - callExport(1, 'ui_init', w, h, dpr); attach ResizeObserver
+      - bind pointerdown/up/move/cancel, wheel, keydown/keyup, beforeinput,
+        contextmenu, blur; set touch-action:none on the canvas
+      - start rAF loop -> ui_tick; present via "canvasui_present"
+    dispose() -> ui_shutdown, remove listeners, runtime.shutdown()
+  Memory rules for handlers (Autogen §5.5): args freed by the core library;
+  primitive returns auto-marshalled; complex returns must be cppmalloc'd
+  pointers that C++ frees; refresh DataView/TypedArray after ANY cppmalloc
+  (heap growth detaches views).
+
+==================================================
+14. MEMORY & RESOURCE RULES
+==================================================
+- ALL cross-worker objects (components, windows, events, buffers, fonts,
+  images, gradients, clips) live on the shared heap via new/malloc.
+  No stack pointers handed to Canvas2D paint servers or across workers.
+- ResourceRegistry (Application-owned): Font*, Image*, Gradient*, Pattern*,
+  ClipPath* with explicit lifetimes (canvas2dDevDoc §12). Paint servers must
+  outlive draw calls; registry frees at shutdown or on refcount zero.
+- Ownership: parent owns children; Application owns windows; router owns
+  in-flight Event structs (handlers must not free or retain them).
+- JS-allocated results (clipboard text, decoded images) are freed by C++
+  with free(); C++ never calls cppmalloc/cppfree (JS-only symbols).
+- Strings are UTF-8 everywhere (matches Font/Canvas2D text pipeline).
+- Frame buffers: exactly 2 full-size RGBA buffers + per-worker tile buffers;
+  realloc only on ui_resize; publish via sequence number, never partial.
+
+==================================================
+15. RECOMMENDATIONS (PRIORITIZED)
+==================================================
+P0 (build with the core):
+- Dirty-rect damage + double buffering (already specced) — biggest perf win.
+- Focus manager: tabOrder, focus ring styling, keyboard navigation map.
+- Pointer capture + hover-chain diffing (correct drags/enter-leave).
+- Theme system: token table (colors, radii, spacing, font sizes, cursor
+  ids) resolved per component state; ui_set_theme hot-swap + ThemeChanged.
+- Text editing engine shared by TextInput/TextArea: caret, selection,
+  word/line movement, undo stack; IME via hidden DOM input + composition
+  events (canvas cannot do IME alone).
+- Cursor management per hover target (resize grips, text I-beam, pointer).
+P1 (immediately after):
+- Animation/tween helper driven by update(dt) (easing lib, AnimationEnded).
+- Drag-drop manager (payload ptr, drag ghost rendered in popup layer).
+- Momentum scrolling + scrollbar overlay (reuse virtual-scroll patterns).
+- Nine-slice image borders for windows/buttons (Pattern or draw_pixels).
+- Undo/redo command stack for the Canvas component.
+- ListView virtualization (visibleRange item renderer).
+- Tooltip manager with hover delay + popup layer.
+P2 (later / optional):
+- Accessibility: mirror semantic tree (role/name/value) to a hidden DOM
+  overlay via extension so screen readers work.
+- JSON serialization of the component tree (save/restore layouts).
+- Parallel tile rendering via ag_async + ag_await_all for heavy canvases.
+- OffscreenCanvas presenter worker; ring-buffer input path.
+- Deterministic test export: ui_inject_event for headless UI tests.
+- Gamepad / multi-touch gestures (pinch/rotate) as custom events.
+
+==================================================
+16. IMPLEMENTATION PHASES
+==================================================
+Phase 1: Component/Container/Frame/Window skeleton, Stack+Absolute layout,
+         event router (pointer/keyboard/focus), Label/Button/TextInput/
+         CheckBox/Radio/Canvas/Image, 2D fallback presenter, ui_* exports.
+Phase 2: WebGL presenter + damage upload, Window Manager (move/resize/
+         min/max/modal), Grid/Dock/Flex, ScrollView/Slider/Select/Tabs,
+         theming, tooltips, popup layer.
+Phase 3: IME + clipboard, drag-drop, ListView virtualization, animations,
+         accessibility mirror, parallel tile rendering, OffscreenCanvas.
+==================================================
+END OF SPECIFICATION
+==================================================

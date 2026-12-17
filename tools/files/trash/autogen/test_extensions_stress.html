@@ -1,0 +1,267 @@
+<!-- ./test_extensions_stress.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Extension Stress Test (Pointer ABI)</title>
+<style>
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; background: #111; color: #eee; margin: 0; padding: 10px; display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; }
+#console { flex: 1; overflow-y: scroll; border: 1px solid #333; background: #000; padding: 8px; white-space: pre-wrap; word-wrap: break-word; font-size: 13px; margin-bottom: 10px; border-radius: 6px; -webkit-overflow-scrolling: touch; }
+.log-info { color: #4caf50; } .log-warn { color: #ff9800; } .log-err { color: #f44336; font-weight: bold; }
+#controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+button { padding: 16px; font-size: 16px; font-weight: bold; background: #222; color: #fff; border: 1px solid #444; border-radius: 8px; cursor: pointer; touch-action: manipulation; transition: background 0.2s; }
+button:active:not(:disabled) { background: #444; } button:disabled { opacity: 0.4; cursor: not-allowed; }
+#btnTest { background: #1a73e8; border-color: #1a73e8; }
+#status { margin-top: 10px; color: #aaa; font-size: 14px; text-align: center; border-top: 1px solid #333; padding-top: 10px; }
+#progress { margin-top: 10px; color: #4caf50; font-size: 14px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="console"></div>
+<div id="controls">
+<button id="btnInit" onclick="initTest()">1. Initialize</button>
+<button id="btnTest" onclick="runStressTest()" disabled>2. Run Extension Stress Test (1000x)</button>
+<button onclick="copyConsole()">📋 Copy Log</button>
+<button onclick="clearConsole()">🗑️ Clear</button>
+</div>
+<div id="status">Status: Waiting for initialization...</div>
+<div id="progress"></div>
+
+<script src="autogen.js"></script>
+<script>
+const consoleDiv = document.getElementById('console');
+const statusDiv = document.getElementById('status');
+const progressDiv = document.getElementById('progress');
+const originalConsole = { log: console.log.bind(console), warn: console.warn.bind(console), error: console.error.bind(console) };
+
+function logToScreen(type, ...args) {
+    const msg = args.map(a => {
+        if (a instanceof Error) return `Error: ${a.message}\n${a.stack || ''}`;
+        if (typeof a === 'object' && a !== null) { try { return JSON.stringify(a, null, 2); } catch(e) { return String(a); } }
+        return String(a);
+    }).join(' ');
+    const div = document.createElement('div');
+    div.className = `log-${type}`;
+    div.textContent = `[${new Date().toLocaleTimeString()}] [${type.toUpperCase()}] ${msg}`;
+    consoleDiv.appendChild(div); consoleDiv.scrollTop = consoleDiv.scrollHeight;
+    const consoleType = type === 'err' ? 'error' : type;
+    if (originalConsole[consoleType]) { originalConsole[consoleType](...args); }
+}
+console.log = (...args) => logToScreen('info', ...args);
+console.warn = (...args) => logToScreen('warn', ...args);
+console.error = (...args) => logToScreen('err', ...args);
+
+function clearConsole() { consoleDiv.innerHTML = ''; }
+async function copyConsole() {
+    try { await navigator.clipboard.writeText(consoleDiv.innerText); logToScreen('info', '📋 Console copied!'); }
+    catch (err) { logToScreen('err', '🚫 Clipboard denied.'); }
+}
+
+let autogen = null;
+
+function validateStressPayload(r) {
+    const i8 = r.int8(), u8 = r.uint8(), i16 = r.int16(), u16 = r.uint16();
+    const i32 = r.int32(), seed = r.uint32();
+    const i64 = r.int64(), u64 = r.uint64();
+    const f32 = r.float(), f64 = r.double();
+    const b = r.bool(), c = r.char(), magic = r.ptr();
+    const ok =
+        i8 === -(seed % 100) && u8 === (seed % 256) && i16 === -(seed % 1000) && u16 === (seed % 65536) &&
+        i32 === -seed && i64 === -(BigInt(seed) * 1000000n) && u64 === (BigInt(seed) * 1000000n) &&
+        f32 === seed * 0.5 && f64 === seed * 0.25 &&
+        b === ((seed & 1) === 1) && c === String.fromCharCode(65 + (seed % 26)) && magic === 0xC0FFEE;
+    return ok ? 1 : 0;
+}
+
+function registerExtensions() {
+    autogen.registerMainExtension("stress_main_ext", (workerId, argsPtr) => {
+        const r = autogen.reader(argsPtr);
+        const ok = validateStressPayload(r);
+        autogen.free(argsPtr); 
+        return autogen.allocValue('int32', ok);
+    });
+
+    autogen.registerMainExtension("stress_main_ext_complex", (workerId, argsPtr) => {
+        const r = autogen.reader(argsPtr);
+        const str = r.cstring();      
+        const innerPtr = r.ptr();     
+        const scale = r.double();
+        const count = r.uint32();     
+        const flag = r.bool();
+        const ix = AgMem.getInt32(autogen.sharedMemory, innerPtr, 0);
+        const iy = AgMem.getInt32(autogen.sharedMemory, innerPtr, 4);
+        
+        autogen.free(str.ptr);
+        autogen.free(innerPtr);
+        autogen.free(argsPtr);
+        
+        const expected = "line1\nline2\ttab \"quotes\" emoji:\U0001F680";
+        const ok = str.text === expected && ix === count && iy === -count && scale === count * 1.5 && flag === ((count & 1) === 1);
+        return autogen.allocValue('int32', ok ? 1 : 0);
+    });
+
+    const workerFunc = function(argsPtr) {
+        const r = agReader(argsPtr);
+        const i8 = r.int8(), u8 = r.uint8(), i16 = r.int16(), u16 = r.uint16();
+        const i32 = r.int32(), seed = r.uint32();
+        const i64 = r.int64(), u64 = r.uint64();
+        const f32 = r.float(), f64 = r.double();
+        const b = r.bool(), c = r.char(), magic = r.ptr();
+        agFree(argsPtr);
+        const ok =
+            i8 === -(seed % 100) && u8 === (seed % 256) && i16 === -(seed % 1000) && u16 === (seed % 65536) &&
+            i32 === -seed && i64 === -(BigInt(seed) * 1000000n) && u64 === (BigInt(seed) * 1000000n) &&
+            f32 === seed * 0.5 && f64 === seed * 0.25 &&
+            b === ((seed & 1) === 1) && c === String.fromCharCode(65 + (seed % 26)) && magic === 0xC0FFEE;
+        return agAllocValue('int32', ok ? 1 : 0);
+    };
+    autogen.registerWorkerExtension("stress_worker_ext", workerFunc);
+
+    const fnfFunc = function(argsPtr) {
+        const r = agReader(argsPtr);
+        const counterPtr = r.ptr();
+        const seed = r.uint32();
+        agFree(argsPtr); 
+        Atomics.add(SharedViews.int32, counterPtr / 4, 1);
+    };
+    autogen.registerWorkerExtension("stress_worker_ext_fnf", fnfFunc);
+}
+
+async function initTest() {
+    const btnInit = document.getElementById('btnInit');
+    const btnTest = document.getElementById('btnTest');
+    btnInit.disabled = true;
+    statusDiv.textContent = "Status: Checking environment...";
+    if (!crossOriginIsolated) {
+        console.error("FATAL: crossOriginIsolated is false. Server must send COOP/COEP headers.");
+        statusDiv.textContent = "Status: FAILED (Missing COOP/COEP headers)";
+        btnInit.disabled = false; return;
+    }
+    try {
+        console.log("✅ Environment OK. Initializing AutogenRuntime...");
+        autogen = new AutogenRuntime();
+        await autogen.initialize('test_extensions_stress.wasm');
+        registerExtensions();
+        statusDiv.textContent = "Status: READY."; btnTest.disabled = false;
+        console.log("✅ Initialization complete. Ready for extension stress testing.");
+    } catch (err) {
+        console.error("Init failed:", err);
+        statusDiv.textContent = "Status: FAILED."; btnInit.disabled = false;
+    }
+}
+
+async function runStressTest() {
+    if (!autogen) return;
+    const btnTest = document.getElementById('btnTest');
+    btnTest.disabled = true;
+    statusDiv.textContent = "Status: Running extension stress tests...";
+    progressDiv.textContent = "";
+    try {
+        const iterations = 1000;
+        console.log(`🏁 Starting Extension Stress Tests (${iterations} iterations each)...`);
+        
+        console.log("\n=== Test 1: Main Thread Async Extension (1000x) ===");
+        let mainAsyncPassed = 0, mainAsyncFailed = 0;
+        for (let i = 0; i < iterations; i++) {
+            try {
+                const futPtr = await autogen.callExport(0, 'test_stress_ext_main_async', i);
+                const res = await autogen.wrapFuture(futPtr).awaitResult('uint32');
+                if (res === 1) mainAsyncPassed++;
+                else { mainAsyncFailed++; console.error(`Main Async #${i}: Expected 1, got ${res}`); }
+            } catch (e) { mainAsyncFailed++; console.error(`Main Async #${i}: Exception - ${e.message}`); }
+            if (i % 100 === 0) progressDiv.textContent = `Main Async: ${i}/${iterations} (${mainAsyncPassed} passed, ${mainAsyncFailed} failed)`;
+        }
+        console.log(`✅ Main Async: ${mainAsyncPassed}/${iterations} passed, ${mainAsyncFailed} failed`);
+
+        console.log("\n=== Test 2: Main Thread Sync Extension (1000x) ===");
+        let mainSyncPassed = 0, mainSyncFailed = 0;
+        for (let i = 0; i < iterations; i++) {
+            try {
+                const res = await autogen.callExport(0, 'test_stress_ext_main_sync', i);
+                if (res === 1) mainSyncPassed++;
+                else { mainSyncFailed++; console.error(`Main Sync #${i}: Expected 1, got ${res}`); }
+            } catch (e) { mainSyncFailed++; console.error(`Main Sync #${i}: Exception - ${e.message}`); }
+            if (i % 100 === 0) progressDiv.textContent = `Main Sync: ${i}/${iterations} (${mainSyncPassed} passed, ${mainSyncFailed} failed)`;
+        }
+        console.log(`✅ Main Sync: ${mainSyncPassed}/${iterations} passed, ${mainSyncFailed} failed`);
+
+        console.log("\n=== Test 3: Worker Local Async Extension (1000x) ===");
+        let workerAsyncPassed = 0, workerAsyncFailed = 0;
+        for (let i = 0; i < iterations; i++) {
+            try {
+                const futPtr = await autogen.callExport(0, 'test_stress_ext_worker_async', i);
+                const res = await autogen.wrapFuture(futPtr).awaitResult('uint32');
+                if (res === 1) workerAsyncPassed++;
+                else { workerAsyncFailed++; console.error(`Worker Async #${i}: Expected 1, got ${res}`); }
+            } catch (e) { workerAsyncFailed++; console.error(`Worker Async #${i}: Exception - ${e.message}`); }
+            if (i % 100 === 0) progressDiv.textContent = `Worker Async: ${i}/${iterations} (${workerAsyncPassed} passed, ${workerAsyncFailed} failed)`;
+        }
+        console.log(`✅ Worker Async: ${workerAsyncPassed}/${iterations} passed, ${workerAsyncFailed} failed`);
+
+        console.log("\n=== Test 4: Worker Local Sync Extension (1000x) ===");
+        let workerSyncPassed = 0, workerSyncFailed = 0;
+        for (let i = 0; i < iterations; i++) {
+            try {
+                const res = await autogen.callExport(0, 'test_stress_ext_worker_sync', i);
+                if (res === 1) workerSyncPassed++;
+                else { workerSyncFailed++; console.error(`Worker Sync #${i}: Expected 1, got ${res}`); }
+            } catch (e) { workerSyncFailed++; console.error(`Worker Sync #${i}: Exception - ${e.message}`); }
+            if (i % 100 === 0) progressDiv.textContent = `Worker Sync: ${i}/${iterations} (${workerSyncPassed} passed, ${workerSyncFailed} failed)`;
+        }
+        console.log(`✅ Worker Sync: ${workerSyncPassed}/${iterations} passed, ${workerSyncFailed} failed`);
+
+        console.log("\n=== Test 5: Fire and Forget Extension (1000x) ===");
+        let fnfPassed = 0, fnfFailed = 0;
+        for (let i = 0; i < iterations; i++) {
+            try {
+                const res = await autogen.callExport(0, 'test_stress_ext_fire_and_forget', i);
+                if (res === 1) fnfPassed++;
+                else { fnfFailed++; console.error(`Fire & Forget #${i}: Expected 1, got ${res}`); }
+            } catch (e) { fnfFailed++; console.error(`Fire & Forget #${i}: Exception - ${e.message}`); }
+            if (i % 100 === 0) progressDiv.textContent = `Fire & Forget: ${i}/${iterations} (${fnfPassed} passed, ${fnfFailed} failed)`;
+        }
+        console.log(`✅ Fire & Forget: ${fnfPassed}/${iterations} passed, ${fnfFailed} failed`);
+
+        console.log("\n=== Test 6: Complex Payload (string + nested + special chars) (1000x) ===");
+        let complexPassed = 0, complexFailed = 0;
+        for (let i = 0; i < iterations; i++) {
+            try {
+                const futPtr = await autogen.callExport(0, 'test_stress_ext_complex', i);
+                const res = await autogen.wrapFuture(futPtr).awaitResult('uint32');
+                if (res === 1) complexPassed++;
+                else { complexFailed++; console.error(`Complex #${i}: Expected 1, got ${res}`); }
+            } catch (e) { complexFailed++; console.error(`Complex #${i}: Exception - ${e.message}`); }
+            if (i % 100 === 0) progressDiv.textContent = `Complex: ${i}/${iterations} (${complexPassed} passed, ${complexFailed} failed)`;
+        }
+        console.log(`✅ Complex: ${complexPassed}/${iterations} passed, ${complexFailed} failed`);
+
+        console.log("\n" + "=".repeat(60));
+        console.log("🏁 EXTENSION STRESS TEST SUMMARY");
+        console.log("=".repeat(60));
+        console.log(`Main Async:            ${mainAsyncPassed}/${iterations} passed`);
+        console.log(`Main Sync:             ${mainSyncPassed}/${iterations} passed`);
+        console.log(`Worker Async:          ${workerAsyncPassed}/${iterations} passed`);
+        console.log(`Worker Sync:           ${workerSyncPassed}/${iterations} passed`);
+        console.log(`Fire & Forget:         ${fnfPassed}/${iterations} passed`);
+        console.log(`Complex Payload:       ${complexPassed}/${iterations} passed`);
+        const totalPassed = mainAsyncPassed + mainSyncPassed + workerAsyncPassed + workerSyncPassed + fnfPassed + complexPassed;
+        const totalTests = iterations * 6;
+        console.log(`\nTOTAL: ${totalPassed}/${totalTests} passed (${((totalPassed/totalTests)*100).toFixed(2)}%)`);
+        if (totalPassed === totalTests) {
+            console.log("\n🎉 ALL EXTENSION STRESS TESTS PASSED - Packed layouts, pointer passing, string/nested cleanup, and concurrency verified!");
+            statusDiv.textContent = "Status: ALL TESTS PASSED ✅";
+        } else {
+            console.log(`\n❌ ${totalTests - totalPassed} FAILURES DETECTED - Possible layout, race, or memory issues!`);
+            statusDiv.textContent = "Status: FAILURES DETECTED ❌";
+        }
+    } catch (err) {
+        console.error("Extension stress test crashed:", err);
+        statusDiv.textContent = "Status: CRASHED ❌";
+    } finally {
+        btnTest.disabled = false; progressDiv.textContent = "";
+    }
+}
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Autogen Phase 2 Test</title>
+<title>Autogen Phase 3 Test</title>
 <style>
 body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; background: #111; color: #eee; margin: 0; padding: 10px; display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; }
 #console { flex: 1; overflow-y: scroll; border: 1px solid #333; background: #000; padding: 8px; white-space: pre-wrap; word-wrap: break-word; font-size: 13px; margin-bottom: 10px; border-radius: 6px; -webkit-overflow-scrolling: touch; }
@@ -105,33 +105,77 @@ async function copyTestResults() {
 }
 let autogen = null;
 function registerExtensions() {
-	// Main Thread Extension: receives normal args, just returns the value
-	autogen.registerMainExtension("test_main_ext_add", (workerId, a, b) => {
-			return a + b;
-		});
+	// ---- MAIN THREAD EXTENSIONS ----
+	// Handlers receive (callerWorkerId, argsPtr). They read the caller-defined
+	// packed struct, OWN cleanup of args, and return a HEAP POINTER (or nothing).
 
-	// Main Thread Extension: async function returning a promise
-	autogen.registerMainExtension("test_main_ext_async_add", async (workerId, a, b) => {
-			await new Promise(r => setTimeout(r, 10)); // simulate async work
-			return a + b + 100;
-		});
+	// add: packed { int32 a; int32 b; } -> int32 value cell pointer
+	autogen.registerMainExtension("test_main_ext_add", (workerId, argsPtr) => {
+		const r = autogen.reader(argsPtr);
+		const a = r.int32();
+		const b = r.int32();
+		autogen.free(argsPtr); // POD args struct (cppfree is fine)
+		return autogen.allocValue('int32', a + b);
+	});
 
-	// Worker Local Extension: receives normal args, just returns the value
-	const mulFunc = function(a, b) {
-		return a * b;
+	// async add (Promise): same args, +100 after a simulated async delay
+	autogen.registerMainExtension("test_main_ext_async_add", async (workerId, argsPtr) => {
+		const r = autogen.reader(argsPtr);
+		const a = r.int32();
+		const b = r.int32();
+		autogen.free(argsPtr);
+		await new Promise(res => setTimeout(res, 10));
+		return autogen.allocValue('int32', a + b + 100);
+	});
+
+	// strlen: packed { uint32 strPtr; } where strPtr is an OWNED heap C-string copy
+	autogen.registerMainExtension("test_main_ext_strlen", (workerId, argsPtr) => {
+		const r = autogen.reader(argsPtr);
+		const s = r.cstring(); // { ptr, text }
+		const len = s.text.length;
+		autogen.free(s.ptr);   // owned C-string copy
+		autogen.free(argsPtr); // args struct
+		return autogen.allocValue('int32', len);
+	});
+
+	// make_point: packed { int32 x; int32 y; } -> class pointer via exported create fn
+	autogen.registerMainExtension("test_main_ext_make_point", async (workerId, argsPtr) => {
+		const r = autogen.reader(argsPtr);
+		const x = r.int32();
+		const y = r.int32();
+		autogen.free(argsPtr);
+		const ptr = await autogen.callExport(workerId, 'create_TestPoint');
+		autogen.writer(ptr).int32(x).int32(y);
+		return ptr; // object pointer; ownership transfers to C++ (deleted there)
+	});
+
+	// ---- WORKER-LOCAL EXTENSIONS ----
+	// Handlers receive (argsPtr) and run in worker scope (agReader/agFree/etc.).
+
+	const mulFunc = function(argsPtr) {
+		const r = agReader(argsPtr);
+		const a = r.int32();
+		const b = r.int32();
+		agFree(argsPtr);
+		return agAllocValue('int32', a * b);
 	};
 	autogen.registerWorkerExtension("test_worker_ext_mul", mulFunc);
 
-	// Worker Local Extension: async function returning a promise (NEW)
-	const asyncMulFunc = async function(a, b) {
-		await new Promise(r => setTimeout(r, 10)); // simulate async work
-		return a * b;
+	const asyncMulFunc = async function(argsPtr) {
+		const r = agReader(argsPtr);
+		const a = r.int32();
+		const b = r.int32();
+		agFree(argsPtr);
+		await new Promise(res => setTimeout(res, 10));
+		return agAllocValue('int32', a * b);
 	};
 	autogen.registerWorkerExtension("test_worker_ext_async_mul", asyncMulFunc);
 
-	// Worker Local Extension: fire and forget, receives normal args
-	const fnfFunc = function(counter_ptr) {
-		Atomics.add(SharedViews.int32, counter_ptr / 4, 1);
+	// fire-and-forget: packed { uint32 counterPtr; } (counter is BORROWED)
+	const fnfFunc = function(argsPtr) {
+		const counterPtr = agReader(argsPtr).ptr();
+		Atomics.add(SharedViews.int32, counterPtr / 4, 1);
+		agFree(argsPtr); // free args ONLY; the counter belongs to C++
 	};
 	autogen.registerWorkerExtension("test_worker_ext_fnf", fnfFunc);
 }

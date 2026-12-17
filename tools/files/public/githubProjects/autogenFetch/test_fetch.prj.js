@@ -6,7 +6,7 @@
 		'clang++',
 		'-std=c++20',
 		'-O2',
-		'-I', '/system/cpp/include',
+		'-I', '/system/autogen/include',
 		'-I', '/githubProjects/autogenFetch',
 		'-pthread',
 		'-fno-exceptions',

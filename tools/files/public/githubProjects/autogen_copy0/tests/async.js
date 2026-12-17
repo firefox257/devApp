@@ -17,6 +17,7 @@ async function runAsyncTests(runtime, log) {
 				status = view.getUint32(futPtr, true);
 			}
 			const result = view.getUint32(futPtr + 4, true);
+			runtime.free(futPtr); // clean up the future struct
 			if (status === 1 && result !== 0) {
 				log({ workerId: 0, testName: 'JS_Async_Future_Polling', passed: true, message: 'Successfully created, polled, and resolved a C++ future' });
 			} else {
@@ -80,7 +81,7 @@ async function runAsyncTests(runtime, log) {
 	try {
 		const result = await runtime.callExport(0, 'test_multi_param', 10, 20, 30);
 		if (result === 60) {
-			log({ workerId: 0, testName: 'JS_Direct_Export_Multi_Param', passed: true, message: 'Successfully passed and unpacked multiple actual typed parameters (10 + 20 + 30 = 60) without args_ptr' });
+			log({ workerId: 0, testName: 'JS_Direct_Export_Multi_Param', passed: true, message: 'Successfully passed multiple actual typed parameters (10 + 20 + 30 = 60) without args_ptr' });
 		} else {
 			log({ workerId: 0, testName: 'JS_Direct_Export_Multi_Param', passed: false, message: `Expected 60, got ${result}` });
 		}
@@ -120,7 +121,7 @@ async function runAsyncTests(runtime, log) {
 		const fut = runtime.wrapFuture(futPtr);
 		const res = await fut.awaitResult('uint32');
 		if (res === 1) {
-			log({ workerId: 0, testName: 'CPP_Async_Dedicated_Class_Await', passed: true, message: 'C++ ag_await successfully waited for and unpacked a custom struct/class result specifically routed to a dedicated worker non-blockingly' });
+			log({ workerId: 0, testName: 'CPP_Async_Dedicated_Class_Await', passed: true, message: 'C++ ag_await successfully waited for and unpacked a custom struct/class result routed to a dedicated worker non-blockingly' });
 		} else {
 			log({ workerId: 0, testName: 'CPP_Async_Dedicated_Class_Await', passed: false, message: `C++ ag_await for dedicated class failed (got ${res})` });
 		}
@@ -168,9 +169,8 @@ async function runAsyncTests(runtime, log) {
 	}
 	// 12. CPP_Yield_Execution
 	try {
-		const counterPtr = await runtime.callExport(0, 'cppmalloc', 4);
-		const view = new DataView(runtime.sharedMemory.buffer);
-		view.setUint32(counterPtr, 0, true);
+		const counterPtr = runtime.malloc(4);
+		AgMem.setUint32(runtime.sharedMemory, counterPtr, 0, 0);
 		const futPtr = await runtime.callExport(0, 'test_yield_task_js', counterPtr);
 		if (futPtr && (futPtr >>> 0) !== 0xDEADBEEF) {
 			const fut = runtime.wrapFuture(futPtr);
@@ -183,13 +183,10 @@ async function runAsyncTests(runtime, log) {
 		} else {
 			log({ workerId: 0, testName: 'CPP_Yield_Execution', passed: false, message: 'Failed to create yield task future' });
 		}
-		await runtime.callExport(0, 'cppfree', counterPtr);
+		runtime.free(counterPtr);
 	} catch (e) {
 		log({ workerId: 0, testName: 'CPP_Yield_Execution', passed: false, message: `Exception: ${e.message}` });
 	}
-	// ==========================================
-	// PHASE 2: NEW LAMBDA TESTS
-	// ==========================================
 	// 13. CPP_Lambda_Capture_Async
 	try {
 		const futPtr = await runtime.callExport(0, 'test_lambda_capture_async');

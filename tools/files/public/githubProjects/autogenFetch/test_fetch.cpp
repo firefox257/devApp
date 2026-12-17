@@ -7,48 +7,44 @@
 ag_dedicated_thread_count(1);
 ag_undedicated_thread_count(1);
 
-// STEP 2: Export test function. MUST return ag_future* because it uses ag_await
+// STEP 2: Export test function. MUST return ag_future* because it uses ag_await.
 ag_export(test_fetch_url)
 ag_future* test_fetch_url(const char* url) {
     msginfo << "Starting fetch for URL: " << url;
-    
-    // Call the async extension (returns ag_future* containing a uint32_t pointer)
+
+    // Dispatch: builds packed FetchArgs{ owned url copy } and passes ONLY
+    // the pointer. The extension frees the args once delivered.
     ag_future* fut = fetch(url);
-    
-    // Await the result pointer (Yields to JS event loop)
-    uint32_t structPtr = ag_await(uint32_t, fut);
-    
-    if (structPtr == 0) {
+
+    // POINTER result ABI: the future resolves to the FetchResult struct
+    // itself. Ownership transfers here; nothing is auto-freed.
+    FetchResult* res = ag_await(FetchResult*, fut);
+    if (!res) {
         msgwarn << "Fetch failed or returned null pointer (check console for JS errors)";
         ag_return 0;
     }
-    
-    // Manually cast the pointer to FetchResult to read the 16-byte struct from shared memory
-    FetchResult* res = (FetchResult*)(uintptr_t)structPtr;
-    
-    if (res->status_code == 200 && res->data_ptr != 0 && res->size > 0) {
-        // Allocate space for data + 1 byte for null terminator using standard C++ malloc
-        char* null_terminated_data = (char*)malloc(res->size + 1);
-        if (null_terminated_data) {
-            memcpy(null_terminated_data, (const void*)(uintptr_t)res->data_ptr, res->size);
-            null_terminated_data[res->size] = '\0';
-            
-            msginfo << "\n--- FETCHED CONTENT ---\n" 
-                    << null_terminated_data 
+
+    // Save status BEFORE cleanup (the old version read it after free -> UAF).
+    uint32_t status = res->status_code;
+
+    if (status == 200 && res->data_ptr != 0 && res->size > 0) {
+        // Null-terminated copy for logging (standard C++ malloc/free).
+        char* text = (char*)malloc(res->size + 1);
+        if (text) {
+            memcpy(text, (const void*)(uintptr_t)res->data_ptr, res->size);
+            text[res->size] = '\0';
+            msginfo << "\n--- FETCHED CONTENT ---\n"
+                    << text
                     << "\n-----------------------";
-            
-            free(null_terminated_data);
+            free(text);
         }
     } else {
-        msgwarn << "Fetch completed with status: " << res->status_code;
+        msgwarn << "Fetch completed with status: " << status
+                << ", size: " << res->size;
     }
-    
-    // Manually free the inner payload buffer and the struct itself 
-    // (The JS library only auto-frees the 4-byte primitive wrapper, not the actual payload)
-    if (res->data_ptr != 0) {
-        free((void*)(uintptr_t)res->data_ptr);
-    }
-    free((void*)(uintptr_t)structPtr);
-    
-    ag_return res->status_code;
+
+    // CLEANUP: payload buffer + struct (both raw shared-heap POD blocks).
+    fetch_free_result(res);
+
+    ag_return status;
 }

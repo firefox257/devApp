@@ -1,7 +1,7 @@
 
 {
-	"main": "canvas2d.cpp",
-	"output": "canvas2d.o",
+	"main": "canvas2d_basic.cpp",
+	"output": "canvas2d_basic.o",
 	"args": [
 		'clang++',
 		'-std=c++20',
@@ -13,6 +13,7 @@
 		'-fno-rtti',
 		'-matomics',
 		'-mbulk-memory',
+		'-ffast-math',
 		
 		'-Wl,--no-entry',
 		'-Wl,--shared-memory',
